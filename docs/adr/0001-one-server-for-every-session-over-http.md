@@ -1,6 +1,8 @@
 # 0001 - One server for every session, over HTTP
 
-**Status:** accepted (Jarvis #922).
+**Status:** accepted (Jarvis #922). One consequence superseded by
+[ADR 0005](0005-every-agent-tab-has-an-owner-and-a-short-life.md): a session's tabs now close when it ends, and
+earlier if they sit idle. Everything else here holds.
 
 ## Context
 

@@ -2,6 +2,20 @@
 
 Session log. One short entry per work session.
 
+## 2026-12-03 - Every agent tab has an owner and a short life (Jarvis #1131)
+
+- One tab registry (CDP target id to session) is the only record of ownership; `TeamsGuard.owners` and
+  `ownsPage` are gone. A tab joins at the `Target.createTarget` reply; popups join their opener's owner through
+  Chrome's target events (or the Teams guard's auto-attach when the block is on).
+- Only `chrome_navigate` with no tab and `chrome_tabs new` make a tab: no more blank tab on a first call or a
+  reconnect. Page calls with no tab say how to get one.
+- Tabs close on session end, SIGTERM/SIGINT/stdin end, 2 hours idle (blank: 10 minutes), and past 5 per session,
+  with a note on the next result. The last page goes to `about:blank`. `owned-<pid>.json` lets the next server
+  close a crashed one's tabs. No owned tab for 5 minutes: the server disconnects.
+- The start line carries the limits; log lines for connect, disconnect, each close (host only), session end.
+  ADR 0005. Tests: `test/tab-owners.test.js` (in process, injected time), `test/tab-lifecycle.test.js` (spawned
+  servers, short limits). Not deployed: the lead restarts.
+
 ## 2026-12-03 - The network buffer is capped at 1 MB (Jarvis #1130)
 
 - `playwright-core` pinned to 1.58.2. `patches/playwright-core+1.58.2.patch`, applied by `patch-package
