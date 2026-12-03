@@ -1,134 +1,134 @@
-[t+  0s] $ CHROME_MCP_TAB_IDLE_MS=60000 CHROME_MCP_BLANK_IDLE_MS=30000 CHROME_MCP_DISCONNECT_AFTER_MS=30000 CHROME_MCP_STATE_DIR=<temporary state dir> CDP_ENDPOINT=<throwaway headless browser> node index.js --http 56758
+[t+  0s] $ CHROME_MCP_TAB_IDLE_MS=60000 CHROME_MCP_BLANK_IDLE_MS=30000 CHROME_MCP_DISCONNECT_AFTER_MS=30000 CHROME_MCP_STATE_DIR=<temporary state dir> CDP_ENDPOINT=<throwaway headless browser> node index.js --http 57895
 [t+  0s] SERVER LOG  chrome-mcp: Teams block off (no settings file)
-[t+  0s] SERVER LOG  chrome-mcp: serving every session on http://127.0.0.1:56758/mcp (CDP http://127.0.0.1:56757, buffer cap 1 MB: present, tab idle 1 minute, blank idle 30 seconds, cap 5 tabs per session, disconnect after 30 seconds, state dir <temporary state dir>)
+[t+  0s] SERVER LOG  chrome-mcp: serving every session on http://127.0.0.1:57895/mcp (CDP http://127.0.0.1:57894, buffer cap 1 MB: present, tab idle 1 minute, blank idle 30 seconds, cap 5 tabs per session, disconnect after 30 seconds, state dir <temporary state dir>)
 [t+  0s] == W8: a session connects and lists tools, makes no call
 [t+  0s] page list (before):
-[t+  0s]     C59DA60C about:blank
+[t+  0s]     5F3C4F40 about:blank
 [t+  0s] W8 tools/list -> 11 tools
 [t+  5s] page list (5 s later):
-[t+  5s]     C59DA60C about:blank
+[t+  5s]     5F3C4F40 about:blank
 [t+  5s] W8 verdict: page list unchanged
 [t+  5s] W8: HTTP DELETE
-[t+  5s] SERVER LOG  chrome-mcp: session f1039870 ended (DELETE from the client): closed 0 of its 0 tab(s)
+[t+  5s] SERVER LOG  chrome-mcp: session 9ab24b7e ended (DELETE from the client): closed 0 of its 0 tab(s)
 [t+  5s] == W1: session end. A's first call is chrome_tabs new with a URL
-[t+  5s] SERVER LOG  chrome-mcp: connected to Chrome (CDP http://127.0.0.1:56757)
-[t+  5s] A chrome_tabs {"action":"new","url":"http://site.test:56756/titled?tag=A-first"} ->
-        Opened new tab: http://site.test:56756/titled?tag=A-first
+[t+  5s] SERVER LOG  chrome-mcp: connected to Chrome (CDP http://127.0.0.1:57894)
+[t+  5s] A chrome_tabs {"action":"new","url":"http://site.test:57893/titled?tag=A-first"} ->
+        Opened new tab: http://site.test:57893/titled?tag=A-first
         Mode: fast
 [t+  5s] W1 tabs added by A's first call: 1
-[t+  6s] A chrome_tabs {"action":"new","url":"http://site.test:56756/opener?tag=A-second"} ->
-        Opened new tab: http://site.test:56756/opener?tag=A-second
+[t+  5s] A chrome_tabs {"action":"new","url":"http://site.test:57893/opener?tag=A-second"} ->
+        Opened new tab: http://site.test:57893/opener?tag=A-second
         Mode: fast
 [t+  6s] A chrome_click {"selector":"#blank"} ->
         Clicked: #blank
-        URL: http://site.test:56756/opener?tag=A-second
+        URL: http://site.test:57893/opener?tag=A-second
         Mode: fast
-[t+  6s] B chrome_navigate {"url":"http://site.test:56756/titled?tag=B-one"} ->
-        Navigated to http://site.test:56756/titled?tag=B-one
+[t+  6s] B chrome_navigate {"url":"http://site.test:57893/titled?tag=B-one"} ->
+        Navigated to http://site.test:57893/titled?tag=B-one
         Title: Titled B-one
         Mode: fast
 [t+  6s] page list (A holds three, B one):
-[t+  6s]     E5F73E3D http://site.test:56756/titled?tag=B-one
-[t+  6s]     89891682 http://site.test:56756/popup-1?tag=A-second
-[t+  6s]     5790751A http://site.test:56756/opener?tag=A-second
-[t+  6s]     A85D3CDE http://site.test:56756/titled?tag=A-first
-[t+  6s]     C59DA60C about:blank
+[t+  6s]     1442DF1A http://site.test:57893/titled?tag=B-one
+[t+  6s]     617A94AA http://site.test:57893/popup-1?tag=A-second
+[t+  6s]     1A0394C0 http://site.test:57893/opener?tag=A-second
+[t+  6s]     9360172E http://site.test:57893/titled?tag=A-first
+[t+  6s]     5F3C4F40 about:blank
 [t+  6s] A: HTTP DELETE
-[t+  6s] SERVER LOG  chrome-mcp: closed tab A85D3CDE on site.test:56756 (session ended, session 467ac684)
-[t+  6s] SERVER LOG  chrome-mcp: closed tab 5790751A on site.test:56756 (session ended, session 467ac684)
-[t+  6s] SERVER LOG  chrome-mcp: closed tab 89891682 on site.test:56756 (session ended, session 467ac684)
-[t+  6s] SERVER LOG  chrome-mcp: session 467ac684 ended (DELETE from the client): closed 3 of its 3 tab(s)
-[t+  6s] W1 A's three tabs left the page list 104 ms after the DELETE
+[t+  6s] SERVER LOG  chrome-mcp: closed tab 9360172E on site.test:57893 (session ended, session 66a66e5f)
+[t+  6s] SERVER LOG  chrome-mcp: closed tab 1A0394C0 on site.test:57893 (session ended, session 66a66e5f)
+[t+  6s] SERVER LOG  chrome-mcp: closed tab 617A94AA on site.test:57893 (session ended, session 66a66e5f)
+[t+  6s] SERVER LOG  chrome-mcp: session 66a66e5f ended (DELETE from the client): closed 3 of its 3 tab(s)
+[t+  6s] W1 A's three tabs left the page list 103 ms after the DELETE
 [t+  6s] page list (after A's DELETE):
-[t+  6s]     E5F73E3D http://site.test:56756/titled?tag=B-one
-[t+  6s]     C59DA60C about:blank
+[t+  6s]     1442DF1A http://site.test:57893/titled?tag=B-one
+[t+  6s]     5F3C4F40 about:blank
 [t+  6s] == W2: the cap. B opens tabs until it would hold 6
-[t+  6s] B chrome_tabs {"action":"new","url":"http://site.test:56756/titled?tag=B-2"} ->
-        Opened new tab: http://site.test:56756/titled?tag=B-2
+[t+  6s] B chrome_tabs {"action":"new","url":"http://site.test:57893/titled?tag=B-2"} ->
+        Opened new tab: http://site.test:57893/titled?tag=B-2
         Mode: fast
-[t+  6s] B chrome_tabs {"action":"new","url":"http://site.test:56756/titled?tag=B-3"} ->
-        Opened new tab: http://site.test:56756/titled?tag=B-3
+[t+  6s] B chrome_tabs {"action":"new","url":"http://site.test:57893/titled?tag=B-3"} ->
+        Opened new tab: http://site.test:57893/titled?tag=B-3
         Mode: fast
-[t+  6s] B chrome_tabs {"action":"new","url":"http://site.test:56756/titled?tag=B-4"} ->
-        Opened new tab: http://site.test:56756/titled?tag=B-4
+[t+  6s] B chrome_tabs {"action":"new","url":"http://site.test:57893/titled?tag=B-4"} ->
+        Opened new tab: http://site.test:57893/titled?tag=B-4
         Mode: fast
-[t+  6s] B chrome_tabs {"action":"new","url":"http://site.test:56756/titled?tag=B-5"} ->
-        Opened new tab: http://site.test:56756/titled?tag=B-5
+[t+  6s] B chrome_tabs {"action":"new","url":"http://site.test:57893/titled?tag=B-5"} ->
+        Opened new tab: http://site.test:57893/titled?tag=B-5
         Mode: fast
-[t+  6s] SERVER LOG  chrome-mcp: closed tab E5F73E3D on site.test:56756 (cap of 5 tabs, session cb371fd5)
-[t+  6s] B chrome_tabs {"action":"new","url":"http://site.test:56756/titled?tag=B-6"} ->
-        Tab closed because this session holds at most 5 tabs. It was on http://site.test:56756/titled?tag=B-one (Titled B-one). To go back, call chrome_navigate with that URL.
-        Opened new tab: http://site.test:56756/titled?tag=B-6
+[t+  6s] SERVER LOG  chrome-mcp: closed tab 1442DF1A on site.test:57893 (cap of 5 tabs, session 40dbaa7c)
+[t+  6s] B chrome_tabs {"action":"new","url":"http://site.test:57893/titled?tag=B-6"} ->
+        Tab closed because this session holds at most 5 tabs. It was on http://site.test:57893/titled?tag=B-one (Titled B-one). To go back, call chrome_navigate with that URL.
+        Opened new tab: http://site.test:57893/titled?tag=B-6
         Mode: fast
 [t+  6s] page list (B after its sixth):
-[t+  6s]     ECDBC907 http://site.test:56756/titled?tag=B-6
-[t+  6s]     252A49C5 http://site.test:56756/titled?tag=B-5
-[t+  6s]     E459341C http://site.test:56756/titled?tag=B-4
-[t+  6s]     540E6A79 http://site.test:56756/titled?tag=B-3
-[t+  6s]     427A2F96 http://site.test:56756/titled?tag=B-2
-[t+  6s]     C59DA60C about:blank
+[t+  6s]     F4D774B5 http://site.test:57893/titled?tag=B-6
+[t+  6s]     24628E41 http://site.test:57893/titled?tag=B-5
+[t+  6s]     058B6F2E http://site.test:57893/titled?tag=B-4
+[t+  6s]     F3ACA807 http://site.test:57893/titled?tag=B-3
+[t+  6s]     8067E790 http://site.test:57893/titled?tag=B-2
+[t+  6s]     5F3C4F40 about:blank
 [t+  6s] W2 B's tabs in the page list: 5
 [t+  6s] B: HTTP DELETE
 [t+  6s] == W3: idle limits (tab 60 s, blank 30 s, checked every minute)
-[t+  6s] SERVER LOG  chrome-mcp: closed tab 427A2F96 on site.test:56756 (session ended, session cb371fd5)
-[t+  6s] SERVER LOG  chrome-mcp: closed tab 540E6A79 on site.test:56756 (session ended, session cb371fd5)
-[t+  6s] SERVER LOG  chrome-mcp: closed tab E459341C on site.test:56756 (session ended, session cb371fd5)
-[t+  6s] SERVER LOG  chrome-mcp: closed tab 252A49C5 on site.test:56756 (session ended, session cb371fd5)
-[t+  6s] SERVER LOG  chrome-mcp: closed tab ECDBC907 on site.test:56756 (session ended, session cb371fd5)
-[t+  6s] SERVER LOG  chrome-mcp: session cb371fd5 ended (DELETE from the client): closed 5 of its 5 tab(s)
-[t+  6s] C chrome_navigate {"url":"http://site.test:56756/titled?tag=C-silent"} ->
-        Navigated to http://site.test:56756/titled?tag=C-silent
+[t+  6s] SERVER LOG  chrome-mcp: closed tab 8067E790 on site.test:57893 (session ended, session 40dbaa7c)
+[t+  6s] SERVER LOG  chrome-mcp: closed tab F3ACA807 on site.test:57893 (session ended, session 40dbaa7c)
+[t+  6s] SERVER LOG  chrome-mcp: closed tab 058B6F2E on site.test:57893 (session ended, session 40dbaa7c)
+[t+  6s] SERVER LOG  chrome-mcp: closed tab 24628E41 on site.test:57893 (session ended, session 40dbaa7c)
+[t+  6s] SERVER LOG  chrome-mcp: closed tab F4D774B5 on site.test:57893 (session ended, session 40dbaa7c)
+[t+  6s] SERVER LOG  chrome-mcp: session 40dbaa7c ended (DELETE from the client): closed 5 of its 5 tab(s)
+[t+  6s] C chrome_navigate {"url":"http://site.test:57893/titled?tag=C-silent"} ->
+        Navigated to http://site.test:57893/titled?tag=C-silent
         Title: Titled C-silent
         Mode: fast
-[t+  6s] D chrome_navigate {"url":"http://site.test:56756/titled?tag=D-killed"} ->
-        Navigated to http://site.test:56756/titled?tag=D-killed
+[t+  6s] D chrome_navigate {"url":"http://site.test:57893/titled?tag=D-killed"} ->
+        Navigated to http://site.test:57893/titled?tag=D-killed
         Title: Titled D-killed
         Mode: fast
 [t+  6s] D: client gone, no DELETE
 [t+  6s] E chrome_tabs {"action":"new"} ->
         Opened new tab: about:blank
         Mode: fast
-[t+  6s] E's blank tab: C7768797 about:blank
+[t+  6s] E's blank tab: BACF3E00 about:blank
 [t+  6s] page list (C, D and E silent):
-[t+  6s]     C7768797 about:blank
-[t+  6s]     12BBA35B http://site.test:56756/titled?tag=D-killed
-[t+  6s]     F3029FE3 http://site.test:56756/titled?tag=C-silent
-[t+  6s]     C59DA60C about:blank
-[t+ 60s] SERVER LOG  chrome-mcp: closed tab C7768797 on about:blank (blank, no call for 30 seconds, session d36acb6c)
-[t+ 61s] W3 E's blank tab is gone
-[t+120s] SERVER LOG  chrome-mcp: closed tab F3029FE3 on site.test:56756 (no call for 1 minute, session bb242631)
-[t+120s] SERVER LOG  chrome-mcp: closed tab 12BBA35B on site.test:56756 (no call for 1 minute, session ef28668f)
+[t+  6s]     BACF3E00 about:blank
+[t+  6s]     B10F9887 http://site.test:57893/titled?tag=D-killed
+[t+  6s]     2B56FF5C http://site.test:57893/titled?tag=C-silent
+[t+  6s]     5F3C4F40 about:blank
+[t+ 60s] SERVER LOG  chrome-mcp: closed tab BACF3E00 on about:blank (blank, no call for 30 seconds, session 87a9a84c)
+[t+ 60s] W3 E's blank tab is gone
+[t+120s] SERVER LOG  chrome-mcp: closed tab 2B56FF5C on site.test:57893 (no call for 1 minute, session 7b094d0e)
+[t+120s] SERVER LOG  chrome-mcp: closed tab B10F9887 on site.test:57893 (no call for 1 minute, session 2760e8a1)
 [t+120s] W3 C's and D's tabs are gone
 [t+120s] page list (after the limits):
-[t+120s]     C59DA60C about:blank
+[t+120s]     5F3C4F40 about:blank
 [t+120s] C chrome_snapshot {} ->
-        Tab closed after 1 minute without a call. It was on http://site.test:56756/titled?tag=C-silent (Titled C-silent). To go back, call chrome_navigate with that URL.
-[t+121s] C chrome_navigate {"url":"http://site.test:56756/titled?tag=C-silent"} ->
-        Navigated to http://site.test:56756/titled?tag=C-silent
+        Tab closed after 1 minute without a call. It was on http://site.test:57893/titled?tag=C-silent (Titled C-silent). To go back, call chrome_navigate with that URL.
+[t+121s] C chrome_navigate {"url":"http://site.test:57893/titled?tag=C-silent"} ->
+        Navigated to http://site.test:57893/titled?tag=C-silent
         Title: Titled C-silent
         Mode: fast
 [t+121s] page list (C back on its page):
-[t+121s]     BCF2AE57 http://site.test:56756/titled?tag=C-silent
-[t+121s]     C59DA60C about:blank
+[t+121s]     4C908BB2 http://site.test:57893/titled?tag=C-silent
+[t+121s]     5F3C4F40 about:blank
 [t+121s] == W4: disconnect after 30 s with no owned tab, then a reconnect
 [t+121s] C: HTTP DELETE
-[t+121s] SERVER LOG  chrome-mcp: closed tab BCF2AE57 on site.test:56756 (session ended, session bb242631)
-[t+121s] SERVER LOG  chrome-mcp: session bb242631 ended (DELETE from the client): closed 1 of its 1 tab(s)
+[t+121s] SERVER LOG  chrome-mcp: closed tab 4C908BB2 on site.test:57893 (session ended, session 7b094d0e)
+[t+121s] SERVER LOG  chrome-mcp: session 7b094d0e ended (DELETE from the client): closed 1 of its 1 tab(s)
 [t+151s] SERVER LOG  chrome-mcp: disconnected from Chrome (no owned tab for 30 seconds)
 [t+152s] $ lsof -nP -a -p <server pid> -iTCP:<browser port>
         (no output: no connection to the browser)
-[t+152s] SERVER LOG  chrome-mcp: connected to Chrome (CDP http://127.0.0.1:56757)
-[t+153s] F chrome_navigate {"url":"http://site.test:56756/titled?tag=F-after-reconnect"} ->
-        Navigated to http://site.test:56756/titled?tag=F-after-reconnect
+[t+152s] SERVER LOG  chrome-mcp: connected to Chrome (CDP http://127.0.0.1:57894)
+[t+153s] F chrome_navigate {"url":"http://site.test:57893/titled?tag=F-after-reconnect"} ->
+        Navigated to http://site.test:57893/titled?tag=F-after-reconnect
         Title: Titled F-after-reconnect
         Mode: fast
 [t+153s] $ lsof -nP -a -p <server pid> -iTCP:<browser port> (after F's call)
         1 connection(s) to the browser
 [t+153s] == Stop: SIGTERM with F's tab open
 [t+153s] state file before: present, 1 file(s) in the state dir
-[t+153s] SERVER LOG  chrome-mcp: closed tab 038F1229 on site.test:56756 (server stopping, SIGTERM, session 4aee5f17)
+[t+153s] SERVER LOG  chrome-mcp: closed tab B89C1523 on site.test:57893 (server stopping, SIGTERM, session 61ff72d8)
 [t+153s] SERVER LOG  chrome-mcp: stopping (SIGTERM): closed 1 of 1 tab(s)
-[t+153s] server exited 10 ms after SIGTERM, code 0
+[t+153s] server exited 13 ms after SIGTERM, code 0
 [t+153s] state file after: absent, 0 file(s) in the state dir
 [t+153s] page list (after the stop):
-[t+153s]     C59DA60C about:blank
+[t+153s]     5F3C4F40 about:blank

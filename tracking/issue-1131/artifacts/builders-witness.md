@@ -8,7 +8,7 @@ server log line: `builders-witness-run.txt`. Script: a scratch file driving MCP 
 - W8 in miniature: a session connected and listed 11 tools. The page list was the same 5 seconds later, and the
   server had not even connected to the browser.
 - W1: A's first call, `chrome_tabs new` with a URL, added exactly one tab. A then opened a second tab and a popup
-  (a `target=_blank` click); B opened one. A's DELETE closed A's three tabs in 104 ms; B's tab and the browser's
+  (a `target=_blank` click); B opened one. A's DELETE closed A's three tabs in 103 ms; B's tab and the browser's
   own page stayed. One log line per tab, host only, and one session end line.
 - W2: B opened tabs until it would hold 6. It holds 5. The one used least recently (`tag=B-one`) closed, and the
   result of the sixth `chrome_tabs new` starts with "Tab closed because this session holds at most 5 tabs. It was
@@ -21,7 +21,7 @@ server log line: `builders-witness-run.txt`. Script: a scratch file driving MCP 
 - W4: after C's DELETE the server owned nothing. 30 s later it logged "disconnected from Chrome (no owned tab for
   30 seconds)", and `lsof` on its pid showed no connection to the browser's port. F's next call reconnected and
   worked; `lsof` then showed 1 connection.
-- Stop: SIGTERM with F's tab open. The tab closed, the server exited 10 ms later with code 0, and its
+- Stop: SIGTERM with F's tab open. The tab closed, the server exited 13 ms later with code 0, and its
   `owned-<pid>.json` was gone.
 - Start line: `... buffer cap 1 MB: present, tab idle 1 minute, blank idle 30 seconds, cap 5 tabs per session,
   disconnect after 30 seconds, state dir <temporary state dir>)`.
