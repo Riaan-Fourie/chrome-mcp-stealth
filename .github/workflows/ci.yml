@@ -7,7 +7,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - run: npm ci
       # `npm test` is `node --test test/*.test.js`: naming files here meant a new
       # test file silently never ran in CI (the main-module guard, Jarvis #495).

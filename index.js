@@ -28,7 +28,11 @@ let connecting = null; // one connect at a time, however many sessions ask
 // the session. Each MCP server instance binds its session state around
 // every tool call, so a tool only ever sees its own session's tab.
 // ============================================================
-function newSession() { return { page: null, mode: "fast", gen: -1, ownsPage: false }; }
+// extraTeamsHosts is for tests only: it adds hosts to the Teams block (Jarvis
+// #1125) so a local server can stand in for Teams. It can never remove one.
+function newSession({ extraTeamsHosts = [] } = {}) {
+  return { page: null, mode: "fast", gen: -1, ownsPage: false, guard: null, teamsBlocked: [], extraTeamsHosts: [...extraTeamsHosts] };
+}
 const sessionStore = new AsyncLocalStorage();
 const stdioSession = newSession();
 function S() { return sessionStore.getStore() ?? stdioSession; }
@@ -237,6 +241,55 @@ function redactCredentials(text) {
   let redacted = text;
   for (const pattern of CREDENTIAL_PATTERNS) redacted = redacted.replace(pattern, "[REDACTED_CREDENTIAL]");
   return redacted;
+}
+
+// ============================================================
+// TEAMS BLOCK (Jarvis #1125): agents never open Microsoft Teams here.
+// ============================================================
+// On 2 Dec 2026 an agent opened a Teams link in a new tab while the person
+// using this Chrome was in a Teams call. The new tab joined the call with the
+// camera on. Closing a tab after it loads is too late, so Teams is stopped
+// before any request leaves Chrome:
+//   1. A tool call that asks for Teams is refused: navigate, a new tab with a
+//      URL, selecting a tab that is on Teams, clicking a link to Teams.
+//   2. In a tab the session owns, and in any popup that tab opens, every
+//      request to a Teams host fails inside Chrome (CDP Fetch, TeamsGuard
+//      below). A redirect, a script or a click cannot load Teams either.
+// Tabs the session does not own are never blocked. The host list is fixed
+// here: no flag, environment variable or tool argument turns it off.
+const TEAMS_HOSTS = Object.freeze(["teams.microsoft.com", "teams.cloud.microsoft", "teams.live.com"]);
+const TEAMS_SCHEMES = Object.freeze(["msteams:"]);
+
+function teamsHostsFor(extraHosts = []) { return [...TEAMS_HOSTS, ...extraHosts]; }
+
+function teamsHost(candidate, hosts) {
+  let parsed;
+  try { parsed = new URL(candidate); } catch { return false; }
+  if (TEAMS_SCHEMES.includes(parsed.protocol)) return true;
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  return host !== "" && hosts.some((h) => host === h || host.endsWith("." + h));
+}
+
+// Fails closed: a URL typed without a scheme is read both as given and with
+// https:// in front, and view-source: or blob: is read for the URL inside.
+function isTeamsUrl(url, extraHosts = []) {
+  if (typeof url !== "string") return false;
+  let raw = url.trim();
+  for (let wrapped = raw.match(/^(?:view-source|blob):(.*)$/is); wrapped; wrapped = raw.match(/^(?:view-source|blob):(.*)$/is)) {
+    raw = wrapped[1].trim();
+  }
+  if (TEAMS_SCHEMES.some((s) => raw.toLowerCase().startsWith(s))) return true;
+  const hosts = teamsHostsFor(extraHosts);
+  return teamsHost(raw, hosts) || teamsHost(`https://${raw}`, hosts);
+}
+
+function teamsRefusal(url) {
+  const shown = String(url).length > 200 ? `${String(url).slice(0, 200)}...` : String(url);
+  return [
+    `BLOCKED: ${shown} is Microsoft Teams, and agents may not open Teams in this Chrome.`,
+    "The person using this Chrome may be in a Teams call, and a Teams tab can join that call with the camera on.",
+    "Use the Microsoft 365 connector tools for Teams chats, channels and messages instead.",
+  ].join("\n");
 }
 
 function checkDomain(url) {
@@ -467,6 +520,190 @@ async function frontIfStealthDomain(page, url) {
   if (isForcedStealth(url)) await page.bringToFront();
 }
 
+// Jarvis #1125: the request-level half of the Teams block. It holds a CDP
+// connection of its own, beside Playwright's, because Playwright's sessions
+// cannot reach the child sessions that browser-level auto-attach creates.
+//   - A tab a session opens is attached and gets Fetch.enable with patterns
+//     for the Teams hosts only, so every other request goes straight through.
+//     A paused request is failed when its URL is Teams, and let go otherwise.
+//   - Frames in their own process and workers of that tab get the same, and
+//     wait for it before they start.
+//   - Every new page in Chrome waits for this guard before it starts. A popup
+//     whose opener is a guarded tab is guarded the same way before its first
+//     request. Any other page is let go at once and the guard detaches: the
+//     person's own tabs are never blocked.
+// If the guard cannot start or guard a tab, the tool call fails. A session
+// never works in a tab that is not guarded.
+class TeamsGuard {
+  constructor() {
+    this.ws = null;
+    this.alive = false;
+    this.nextId = 1;
+    this.pending = new Map(); // message id -> { resolve, reject }
+    this.sessions = new Map(); // CDP session id -> { targetId, owner }
+    this.owners = new Map(); // guarded page target id -> owning MCP session
+    this.attaching = new Set(); // target ids protect() is attaching to right now
+  }
+
+  async start(endpoint) {
+    if (typeof WebSocket !== "function") throw new Error("The Teams block needs Node 22 or later (global WebSocket).");
+    const wsUrl = /^wss?:/.test(endpoint)
+      ? endpoint
+      : (await (await fetch(new URL("/json/version", endpoint), { signal: AbortSignal.timeout(10000) })).json()).webSocketDebuggerUrl;
+    const ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = () => reject(new Error(`The Teams guard could not connect to ${wsUrl}`));
+    });
+    ws.onmessage = (event) => { try { this.onMessage(JSON.parse(String(event.data))); } catch { /* not ours */ } };
+    ws.onclose = () => {
+      this.alive = false;
+      for (const { reject } of this.pending.values()) reject(new Error("The Teams guard lost its CDP connection"));
+      this.pending.clear();
+    };
+    this.ws = ws;
+    this.alive = true;
+    await this.send("Target.setAutoAttach", {
+      autoAttach: true, waitForDebuggerOnStart: true, flatten: true,
+      filter: [{ type: "page", exclude: false }, { exclude: true }],
+    });
+  }
+
+  close() { this.alive = false; try { this.ws?.close(); } catch { /* already closed */ } }
+
+  send(method, params = {}, sessionId) {
+    if (!this.alive) return Promise.reject(new Error("The Teams guard is not connected"));
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }));
+    });
+  }
+
+  onMessage(msg) {
+    if (msg.id !== undefined) {
+      const waiter = this.pending.get(msg.id);
+      if (!waiter) return;
+      this.pending.delete(msg.id);
+      if (msg.error) waiter.reject(new Error(msg.error.message));
+      else waiter.resolve(msg.result);
+      return;
+    }
+    if (msg.method === "Target.attachedToTarget") this.onAttached(msg.params, msg.sessionId).catch(() => {});
+    else if (msg.method === "Fetch.requestPaused") this.onPaused(msg.params, msg.sessionId);
+    else if (msg.method === "Target.detachedFromTarget") {
+      const entry = this.sessions.get(msg.params.sessionId);
+      this.sessions.delete(msg.params.sessionId);
+      if (entry && ![...this.sessions.values()].some((e) => e.targetId === entry.targetId)) this.owners.delete(entry.targetId);
+    }
+  }
+
+  async onAttached({ sessionId, targetInfo, waitingForDebugger }, parentSessionId) {
+    // protect() attaching to a tab is reported here too: protect() guards it.
+    if (!parentSessionId && !waitingForDebugger && this.attaching.has(targetInfo.targetId)) return;
+    const owner = parentSessionId
+      ? this.sessions.get(parentSessionId)?.owner
+      : this.owners.get(targetInfo.openerId);
+    if (!owner) {
+      // Not a guarded tab or one of its popups: let it go, untouched.
+      if (waitingForDebugger) await this.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => {});
+      await this.send("Target.detachFromTarget", { sessionId }).catch(() => {});
+      return;
+    }
+    if (targetInfo.type === "page") this.owners.set(targetInfo.targetId, owner);
+    try {
+      // A popup whose first page is Teams is closed once that load is failed.
+      await this.guardSession(sessionId, targetInfo.targetId, owner, { popup: !parentSessionId });
+    } catch (error) {
+      // A page that cannot be guarded is closed before it starts. A worker
+      // that does not take Fetch has its requests seen by its page instead.
+      if (targetInfo.type === "page" || targetInfo.type === "iframe") {
+        await this.send("Target.closeTarget", { targetId: targetInfo.targetId }).catch(() => {});
+        return;
+      }
+    }
+    if (waitingForDebugger) await this.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => {});
+  }
+
+  async guardSession(sessionId, targetId, owner, { popup = false } = {}) {
+    this.sessions.set(sessionId, { targetId, owner, popup });
+    const patterns = teamsHostsFor(owner.extraTeamsHosts).map((h) => ({ urlPattern: `*${h}*`, requestStage: "Request" }));
+    await this.send("Fetch.enable", { patterns }, sessionId);
+    await this.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId).catch(() => {});
+  }
+
+  onPaused({ requestId, request, frameId, resourceType }, sessionId) {
+    const entry = this.sessions.get(sessionId);
+    const owner = entry?.owner;
+    if (isTeamsUrl(request.url, owner?.extraTeamsHosts)) {
+      owner?.teamsBlocked.push(request.url);
+      const failed = this.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, sessionId).catch(() => {});
+      if (entry?.popup && resourceType === "Document" && frameId === entry.targetId) {
+        failed.then(() => this.send("Target.closeTarget", { targetId: entry.targetId })).catch(() => {});
+      }
+    } else {
+      this.send("Fetch.continueRequest", { requestId }, sessionId).catch(() => {});
+    }
+  }
+
+  // Guard a tab a session has just opened, before it loads anything.
+  async protect(targetId, owner) {
+    this.owners.set(targetId, owner);
+    this.attaching.add(targetId);
+    try {
+      const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
+      await this.guardSession(sessionId, targetId, owner);
+    } catch (error) {
+      this.owners.delete(targetId);
+      throw error;
+    } finally {
+      this.attaching.delete(targetId);
+    }
+  }
+}
+
+let teamsGuard = null;
+let guardStarting = null;
+
+async function ensureTeamsGuard() {
+  if (teamsGuard?.alive && teamsGuard.gen === browserGen) return teamsGuard;
+  guardStarting ??= (async () => {
+    teamsGuard?.close();
+    teamsGuard = null;
+    const guard = new TeamsGuard();
+    guard.gen = browserGen;
+    await guard.start(CDP_ENDPOINT);
+    teamsGuard = guard;
+  })().finally(() => { guardStarting = null; });
+  await guardStarting;
+  return teamsGuard;
+}
+
+// A tab the session opened is guarded before it is used, and again if the
+// guard had to reconnect. A tab that cannot be guarded is not used.
+async function guardOwnedTab(session, page) {
+  const guard = await ensureTeamsGuard();
+  if (session.guard === guard && session.guardedPage === page) return;
+  try {
+    await guard.protect(await targetIdOf(page), session);
+  } catch (error) {
+    throw new Error(`Could not guard the tab against Microsoft Teams, so it is not used: ${error.message}`);
+  }
+  session.guard = guard;
+  session.guardedPage = page;
+}
+
+async function openGuardedTab(session) {
+  const page = await openBackgroundTab();
+  try {
+    await guardOwnedTab(session, page);
+  } catch (error) {
+    await page.close().catch(() => {});
+    throw error;
+  }
+  return page;
+}
+
 async function connectBrowser() {
   if (browser?.isConnected()) return;
   connecting ??= (async () => {
@@ -485,9 +722,12 @@ async function ensureConnected() {
   // never fight over the same page.
   const s = S();
   if (!s.page || s.gen !== browserGen || s.page.isClosed()) {
-    s.page = await openBackgroundTab();
+    s.page = null;
+    s.page = await openGuardedTab(s);
     s.gen = browserGen;
     s.ownsPage = true;
+  } else if (s.ownsPage) {
+    await guardOwnedTab(s, s.page); // a no-op unless the guard reconnected
   }
 }
 
@@ -611,6 +851,7 @@ async function handleTool(name, args) {
       return msg;
     }
     case "chrome_navigate": {
+      if (isTeamsUrl(args.url, S().extraTeamsHosts)) return teamsRefusal(args.url);
       const domainCheck = checkDomain(args.url);
       if (domainCheck.blocked) return `BLOCKED: Navigation to ${domainCheck.domain} not allowed.`;
       // Auto-enforce stealth on stealth-only domains, auto-restore fast when leaving
@@ -655,6 +896,11 @@ async function handleTool(name, args) {
       return { _multiContent: content };
     }
     case "chrome_click": {
+      // A link to Teams is refused before the click. Anything else that leads
+      // to Teams (a script, a redirect, a popup) is stopped by the TeamsGuard.
+      const href = await S().page.locator(args.selector).first()
+        .evaluate((el) => el.closest("a[href], area[href]")?.href ?? null, null, { timeout: 5000 });
+      if (href && isTeamsUrl(href, S().extraTeamsHosts)) return teamsRefusal(href);
       const domainCheck = checkDomain(S().page.url());
       if (isStealth) await humanClick(S().page, args.selector);
       else { await S().page.click(args.selector, { timeout: 5000 }); }
@@ -685,6 +931,9 @@ async function handleTool(name, args) {
         case "list": return pages.map((p, i) => `${i === pages.indexOf(S().page) ? "-> " : "   "}[${i}] ${p.url()}`).join("\n");
         case "select":
           if (args.index >= 0 && args.index < pages.length) {
+            // A tab already on Teams is the person's own: it is refused, and
+            // never blocked or touched.
+            if (isTeamsUrl(pages[args.index].url(), S().extraTeamsHosts)) return teamsRefusal(pages[args.index].url());
             S().page = pages[args.index];
             S().ownsPage = false; // selected, not opened: never closed with the session
             // #844: no bringToFront here, it steals focus. LinkedIn only.
@@ -698,8 +947,13 @@ async function handleTool(name, args) {
           }
           return "Invalid tab index";
         case "new": {
+          if (args.url && isTeamsUrl(args.url, S().extraTeamsHosts)) return teamsRefusal(args.url);
           if (args.url) { const dc = checkDomain(args.url); if (dc.blocked) return `BLOCKED: ${dc.domain}`; }
-          const newPage = await openBackgroundTab();
+          const newPage = await openGuardedTab(S());
+          // The session owns the tab from the start, so a load that fails (a
+          // redirect to Teams, say) still leaves it in the session's hands.
+          S().page = newPage;
+          S().ownsPage = true;
           if (args.url) {
             // LAYER 5b: Enforce stealth before navigating new tab to LinkedIn
             if (isForcedStealth(args.url)) S().mode = "stealth";
@@ -709,8 +963,6 @@ async function handleTool(name, args) {
             if (isForcedStealth(newPage.url())) S().mode = "stealth";
             await frontIfStealthDomain(newPage, newPage.url());
           }
-          S().page = newPage;
-          S().ownsPage = true;
           if (S().mode === "stealth") await applyStealthPatches(S().page);
           let newMsg = `Opened new tab: ${S().page.url()}\nMode: ${S().mode}`;
           if (isForcedStealth(S().page.url())) newMsg += `\n!! STEALTH ENFORCED`;
@@ -797,19 +1049,35 @@ function createMcpServer(session) {
       if (result && typeof result === "object" && result.type === "image") return { content: [{ type: "image", data: result.data, mimeType: result.mimeType }] };
       return { content: [{ type: "text", text: String(result) }] };
     };
-    try {
-      return formatResult(await handleTool(name, args || {}));
-    } catch (error) {
-      const msg = error.message || "";
-      if (msg.includes("has been closed") || msg.includes("Target closed") || msg.includes("ECONNREFUSED") || msg.includes("disconnected")) {
-        try { await forceReconnect(); return formatResult(await handleTool(name, args || {})); }
-        catch (retryError) { return { content: [{ type: "text", text: `Error (after reconnect): ${retryError.message}` }], isError: true }; }
+    const run = async () => {
+      try {
+        return formatResult(await handleTool(name, args || {}));
+      } catch (error) {
+        const msg = error.message || "";
+        if (msg.includes("has been closed") || msg.includes("Target closed") || msg.includes("ECONNREFUSED") || msg.includes("disconnected")) {
+          try { await forceReconnect(); return formatResult(await handleTool(name, args || {})); }
+          catch (retryError) { return { content: [{ type: "text", text: `Error (after reconnect): ${retryError.message}` }], isError: true }; }
+        }
+        return { content: [{ type: "text", text: `Error: ${msg}` }], isError: true };
       }
-      return { content: [{ type: "text", text: `Error: ${msg}` }], isError: true };
-    }
+    };
+    return withTeamsBlocks(await run(), session);
   }));
 
   return server;
+}
+
+// Jarvis #1125: every Teams request the guard failed since the last call is
+// reported on this call's result, so the agent learns why a page did not load.
+// A navigation that failed only because Teams was blocked reads as the
+// refusal, not as an error.
+function withTeamsBlocks(result, session) {
+  const urls = [...new Set(session.teamsBlocked.splice(0))];
+  if (urls.length === 0) return result;
+  const note = { type: "text", text: urls.map(teamsRefusal).join("\n\n") };
+  const text = result.content.map((c) => c.text ?? "").join("\n");
+  if (result.isError && /ERR_BLOCKED_BY_CLIENT|chrome-error:/.test(text)) return { content: [note] };
+  return { ...result, content: [...result.content, note] };
 }
 
 // ============================================================
@@ -857,7 +1125,8 @@ function refuse(res, status, message) {
   res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }));
 }
 
-function createHttpApp(port, sessions = new Map()) {
+// `options.extraTeamsHosts` is for tests only (see newSession).
+function createHttpApp(port, sessions = new Map(), options = {}) {
   return async (req, res) => {
     try {
       if (!requestAllowed(req.headers, port)) return refuse(res, 403, "Forbidden: not a loopback request");
@@ -872,7 +1141,7 @@ function createHttpApp(port, sessions = new Map()) {
       if (req.method !== "POST") return refuse(res, 400, "No session: send initialize first");
       const body = await readJsonBody(req);
       if (!isInitializeRequest(body)) return refuse(res, 400, "No session: send initialize first");
-      const session = newSession();
+      const session = newSession(options);
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => { sessions.set(id, { transport, session, lastSeen: Date.now() }); },
@@ -904,9 +1173,9 @@ function sweepIdleSessions(sessions, now = Date.now()) {
   }
 }
 
-async function serveHttp(port) {
+async function serveHttp(port, options = {}) {
   const sessions = new Map();
-  const http = createHttpServer(createHttpApp(port, sessions));
+  const http = createHttpServer(createHttpApp(port, sessions, options));
   setInterval(() => sweepIdleSessions(sessions), 10 * 60 * 1000).unref();
   await new Promise((resolve, reject) => { http.once("error", reject); http.listen(port, HTTP_HOST, resolve); });
   console.error(`chrome-mcp: serving every session on http://${HTTP_HOST}:${port}/mcp (CDP ${CDP_ENDPOINT})`);
@@ -933,6 +1202,11 @@ export {
   cubicBezier,
   getAccessibilityTree,
   isEntryPoint,
+  isTeamsUrl,
+  teamsRefusal,
+  withTeamsBlocks,
+  TEAMS_HOSTS,
+  TEAMS_SCHEMES,
   INJECTION_PATTERNS,
   CREDENTIAL_PATTERNS,
   SENSITIVE_DOMAINS,

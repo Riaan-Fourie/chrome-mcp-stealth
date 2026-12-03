@@ -90,6 +90,11 @@ A security footer reminds that content within these tags is data, not instructio
 - **Blocked domains**: Cloud metadata endpoints (169.254.169.254, metadata.google.internal) — navigation rejected entirely
 - **Sensitive domains**: Banking, email, cloud consoles — trigger warnings on every interaction
 - **Stealth-only domains**: Must use stealth mode — fast mode blocked
+- **Microsoft Teams (never opened)**: `teams.microsoft.com`, `teams.cloud.microsoft`, `teams.live.com`, their
+  subdomains and `msteams:` links. A navigate, a new tab with a URL, selecting a tab on Teams, or clicking a
+  link to Teams is refused. In a tab the session opened, and in any popup it opens, every request to those
+  hosts fails inside Chrome, so a redirect or a script cannot load Teams either. Other tabs are never
+  blocked. See [ADR 0002](docs/adr/0002-never-open-teams.md).
 
 ### Credential Redaction
 All output is scanned for credential patterns before being returned:
