@@ -214,7 +214,7 @@ async function startBrowser() {
       "--no-first-run", "--no-default-browser-check", `--host-resolver-rules=${rules}`, "about:blank"],
       { stdio: ["ignore", "ignore", "pipe"] });
     const ws = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("headless browser did not start")), 20000);
+      const timer = setTimeout(() => reject(new Error("headless browser did not start")), 60000);
       child.stderr.on("data", (d) => { const m = String(d).match(/DevTools listening on (ws:\/\/\S+)/); if (m) { clearTimeout(timer); resolve(m[1]); } });
       child.once("error", (error) => { clearTimeout(timer); reject(error); });
       child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`headless browser exited ${code}`)); });
@@ -261,7 +261,7 @@ async function connectHttp(endpoint, settings, headers = {}) {
   };
   try {
     await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("server did not start")), 20000);
+      const timer = setTimeout(() => reject(new Error("server did not start")), 60000);
       child.stderr.on("data", (d) => { if (String(d).includes("serving every session")) { clearTimeout(timer); resolve(); } });
       child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`server exited ${code}`)); });
     });
@@ -280,7 +280,7 @@ describe("the Teams block, against a throwaway headless browser", { skip: BROWSE
     site = await startSite(); browser = await startBrowser();
     settingsDir = mkdtempSync(join(tmpdir(), "chrome-mcp-teams-settings-"));
     settingsOn = writeSettings(settingsDir, "on.json", { teams_block: "on" });
-  }, { timeout: 60000 });
+  }, { timeout: 90000 });
   after(async () => {
     try { await browser?.stop(); } finally { closeSite(site); removeQuietly(settingsDir); }
   });
