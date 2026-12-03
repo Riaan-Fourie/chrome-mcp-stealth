@@ -121,7 +121,8 @@ describe("the start line, from a server started with a temporary HOME", () => {
     test(`stdio, ${name}: one line, ${expected.split(" ")[3]}`, async () => {
       const lines = await startLines([], settings);
       assert.deepEqual(lines.filter((l) => LINE.test(l)), [expected]);
-      assert.deepEqual(lines, [expected], "nothing else is written to stderr at start");
+      assert.equal(lines.length, 2, "the Teams line and the serving line, nothing else");
+      assert.match(lines.find((l) => !LINE.test(l)), /^chrome-mcp: serving over stdio \(CDP /);
     });
     test(`http, ${name}: one line on its own, next to the serving line`, async () => {
       const lines = await startLines(["--http", port()], settings);

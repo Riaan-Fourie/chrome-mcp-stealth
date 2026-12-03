@@ -1,0 +1,62 @@
+## A. committed patch (both limits 1048576)
+exit=0
+  ✔ a response over 1 MB cannot be read back, and one under 1 MB can (158.443042ms)
+  ✔ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (249.037625ms)
+
+## B. mutation: patch drops maxTotalBufferSize
+exit=1
+  ✔ a response over 1 MB cannot be read back, and one under 1 MB can (102.727792ms)
+  ✖ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (263.683167ms)
+✖ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (263.683167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+      maxResourceBufferSize: 1048576,
+  -   maxTotalBufferSize: 1048576
+    actual: { maxResourceBufferSize: 1048576 },
+    expected: { maxTotalBufferSize: 1048576, maxResourceBufferSize: 1048576 },
+
+## C. mutation: maxResourceBufferSize is 2097152
+exit=1
+  ✔ a response over 1 MB cannot be read back, and one under 1 MB can (116.746625ms)
+  ✖ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (364.395666ms)
+✖ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (364.395666ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  +   maxResourceBufferSize: 2097152,
+  -   maxResourceBufferSize: 1048576,
+      maxTotalBufferSize: 1048576
+    actual: { maxTotalBufferSize: 1048576, maxResourceBufferSize: 2097152 },
+    expected: { maxTotalBufferSize: 1048576, maxResourceBufferSize: 1048576 },
+
+## D. mutation: maxTotalBufferSize is 52428800
+exit=1
+  ✔ a response over 1 MB cannot be read back, and one under 1 MB can (146.033542ms)
+  ✖ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (388.363584ms)
+✖ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (388.363584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+      maxResourceBufferSize: 1048576,
+  +   maxTotalBufferSize: 52428800
+  -   maxTotalBufferSize: 1048576
+    actual: { maxTotalBufferSize: 52428800, maxResourceBufferSize: 1048576 },
+    expected: { maxTotalBufferSize: 1048576, maxResourceBufferSize: 1048576 },
+
+## E. patch removed (patch-package --reverse)
+exit=1
+  ✖ a response over 1 MB cannot be read back, and one under 1 MB can (177.780125ms)
+  ✖ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (809.232917ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection: a body over the cap is not kept, so it cannot be read
+✖ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (809.232917ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  + undefined
+  - {
+  -   maxResourceBufferSize: 1048576,
+  -   maxTotalBufferSize: 1048576
+  - }
+    expected: { maxTotalBufferSize: 1048576, maxResourceBufferSize: 1048576 },
+
+## F. restored
+exit=0
+  ✔ a response over 1 MB cannot be read back, and one under 1 MB can (91.762875ms)
+  ✔ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (284.123667ms)

@@ -8,9 +8,9 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { chromium } from "playwright-core";
 import { pathToFileURL } from "node:url";
-import { realpathSync, readFileSync } from "node:fs";
+import { realpathSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join as joinPath, resolve as resolvePath } from "node:path";
+import { dirname, join as joinPath, resolve as resolvePath } from "node:path";
 import { createRequire } from "node:module";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createServer as createHttpServer } from "node:http";
@@ -322,6 +322,59 @@ function configureTeamsBlock(path = SETTINGS_FILE) {
 }
 
 function isTeamsBlockOn() { return teamsBlockOn; }
+
+// ============================================================
+// NETWORK BUFFER CAP (Jarvis #1130): Playwright's one Chromium `Network.enable`
+// call sends no limits, so Chromium keeps up to 200 MB of response bodies per
+// tab. A committed patch (patches/, applied by patch-package at install) makes
+// it send 1 MB limits. chrome-mcp never reads a response body, so the cap takes
+// nothing it uses. This one check is what the start line reports and what the
+// static test asserts, so the two can never disagree.
+// ============================================================
+const PINNED_PLAYWRIGHT_VERSION = "1.58.2";
+const NETWORK_BUFFER_LIMIT = 1048576;
+
+function listJsFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? listJsFiles(joinPath(dir, entry.name))
+      : entry.name.endsWith(".js") ? [joinPath(dir, entry.name)] : []);
+}
+
+// Reads the installed playwright-core and says whether its Chromium network
+// buffer is capped. `problems` names every reason it is not.
+function checkNetworkBufferCap(playwrightDir = dirname(createRequire(import.meta.url).resolve("playwright-core/package.json"))) {
+  const problems = [];
+  try {
+    const { version } = JSON.parse(readFileSync(joinPath(playwrightDir, "package.json"), "utf8"));
+    if (version !== PINNED_PLAYWRIGHT_VERSION) problems.push(`playwright-core is ${version}, the patch is for ${PINNED_PLAYWRIGHT_VERSION}`);
+    let sends = 0;
+    for (const file of listJsFiles(joinPath(playwrightDir, "lib", "server", "chromium"))) {
+      const source = readFileSync(file, "utf8");
+      const mentions = source.split("Network.enable").length - 1;
+      let plain = 0;
+      for (const match of source.matchAll(/\.send\(\s*(["'])Network\.enable\1\s*(?:,\s*(\{[^}]*\}))?\s*\)/g)) {
+        plain += 1;
+        const limits = match[2] ?? "";
+        for (const key of ["maxTotalBufferSize", "maxResourceBufferSize"]) {
+          if (!new RegExp(`\\b${key}\\s*:\\s*${NETWORK_BUFFER_LIMIT}\\b`).test(limits)) problems.push(`${file} sends Network.enable without ${key}: ${NETWORK_BUFFER_LIMIT}`);
+        }
+      }
+      if (mentions !== plain) problems.push(`${file} uses Network.enable in a way this check cannot read`);
+      sends += plain;
+    }
+    if (sends === 0) problems.push("no Network.enable send found under lib/server/chromium");
+  } catch (error) {
+    problems.push(`cannot read playwright-core: ${error.message}`);
+  }
+  return { present: problems.length === 0, problems };
+}
+
+// The server's start line (Jarvis #1130, #1129 decision 20): one line that
+// carries the cap state. #1131 adds the time limits to it.
+function startLine(serving, cdpEndpoint = CDP_ENDPOINT, playwrightDir) {
+  const cap = checkNetworkBufferCap(playwrightDir).present ? "present" : "MISSING";
+  return `chrome-mcp: serving ${serving} (CDP ${cdpEndpoint}, buffer cap 1 MB: ${cap})`;
+}
 
 // The refusal text when the block is on and the address is Teams, else null.
 function teamsRefused(url, session) {
@@ -1228,7 +1281,7 @@ async function serveHttp(port, options = {}) {
   const http = createHttpServer(createHttpApp(port, sessions, options));
   setInterval(() => sweepIdleSessions(sessions), 10 * 60 * 1000).unref();
   await new Promise((resolve, reject) => { http.once("error", reject); http.listen(port, HTTP_HOST, resolve); });
-  console.error(`chrome-mcp: serving every session on http://${HTTP_HOST}:${port}/mcp (CDP ${CDP_ENDPOINT})`);
+  console.error(startLine(`every session on http://${HTTP_HOST}:${port}/mcp`));
   return http;
 }
 
@@ -1256,6 +1309,8 @@ export {
   readTeamsSetting,
   configureTeamsBlock,
   isTeamsBlockOn,
+  checkNetworkBufferCap,
+  startLine,
   teamsRefusal,
   withTeamsBlocks,
   TEAMS_HOSTS,
@@ -1319,6 +1374,9 @@ const isMainModule = isEntryPoint(import.meta.url, process.argv[1]);
 if (isMainModule) {
   const port = parseHttpPort(process.argv.slice(2));
   configureTeamsBlock();
-  if (port === null) await createMcpServer(stdioSession).connect(new StdioServerTransport());
+  if (port === null) {
+    console.error(startLine("over stdio"));
+    await createMcpServer(stdioSession).connect(new StdioServerTransport());
+  }
   else await serveHttp(port);
 }
