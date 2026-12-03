@@ -1,7 +1,7 @@
 $ node --test test/network-buffer-cap-browser.test.js   (patch applied)
 ▶ the network buffer cap, against a throwaway headless browser
-  ✔ a response over 1 MB cannot be read back, and one under 1 MB can (290.730041ms)
-✔ the network buffer cap, against a throwaway headless browser (768.450542ms)
+  ✔ a response over 1 MB cannot be read back, and one under 1 MB can (494.935167ms)
+✔ the network buffer cap, against a throwaway headless browser (1886.976833ms)
 ℹ tests 1
 ℹ suites 1
 ℹ pass 1
@@ -9,7 +9,7 @@ $ node --test test/network-buffer-cap-browser.test.js   (patch applied)
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 985.462125
+ℹ duration_ms 2485.709125
 exit=0
 
 $ npx patch-package --reverse   (patch removed through patch-package)
@@ -19,8 +19,8 @@ limits in crNetworkManager.js: 0
 
 $ node --test test/network-buffer-cap-browser.test.js   (patch removed)
 ▶ the network buffer cap, against a throwaway headless browser
-  ✖ a response over 1 MB cannot be read back, and one under 1 MB can (249.623ms)
-✖ the network buffer cap, against a throwaway headless browser (350.799625ms)
+  ✖ a response over 1 MB cannot be read back, and one under 1 MB can (240.692625ms)
+✖ the network buffer cap, against a throwaway headless browser (349.174375ms)
 ℹ tests 1
 ℹ suites 1
 ℹ pass 0
@@ -28,14 +28,14 @@ $ node --test test/network-buffer-cap-browser.test.js   (patch removed)
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 803.820667
+ℹ duration_ms 792.438459
 
 ✖ failing tests:
 
-test at test/network-buffer-cap-browser.test.js:105:3
-✖ a response over 1 MB cannot be read back, and one under 1 MB can (249.623ms)
+test at test/network-buffer-cap-browser.test.js:109:3
+✖ a response over 1 MB cannot be read back, and one under 1 MB can (240.692625ms)
   AssertionError [ERR_ASSERTION]: Missing expected rejection: a body over the cap is not kept, so it cannot be read
-      at async TestContext.<anonymous> (<repo>/test/network-buffer-cap-browser.test.js:121:7)
+      at async TestContext.<anonymous> (<repo>/test/network-buffer-cap-browser.test.js:128:7)
       at async Test.run (node:internal/test_runner/test:1127:7)
       at async Promise.all (index 0)
       at async Suite.run (node:internal/test_runner/test:1535:7)

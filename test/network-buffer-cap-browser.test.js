@@ -42,15 +42,12 @@ function findHeadlessBrowser() {
 const BROWSER = findHeadlessBrowser();
 const NO_BROWSER = BROWSER || !!process.env.CI ? false : "no headless browser installed";
 
-// A page that fetches both bodies, and the bodies themselves.
+// An empty page, and the two bodies the test fetches from it.
 function startSite() {
   const server = createServer((req, res) => {
     if (req.url === "/") {
       res.writeHead(200, { "content-type": "text/html" });
-      res.end(`<!doctype html><title>cap</title><script>
-        Promise.all([fetch("/small").then((r) => r.arrayBuffer()), fetch("/big").then((r) => r.arrayBuffer())])
-          .then(() => { document.title = "done"; });
-      </script>`);
+      res.end("<!doctype html><title>cap</title>");
     } else if (req.url === "/small" || req.url === "/big") {
       const body = Buffer.alloc(req.url === "/big" ? BIG_BYTES : SMALL_BYTES, 97);
       res.writeHead(200, { "content-type": "application/octet-stream", "content-length": body.length, "cache-control": "no-store" });
@@ -65,15 +62,19 @@ function startSite() {
 async function startBrowser() {
   const profile = mkdtempSync(join(tmpdir(), "chrome-mcp-cap-test-"));
   const child = spawn(BROWSER.bin, [...BROWSER.args, "--remote-debugging-port=0", `--user-data-dir=${profile}`,
-    "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+    "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = new Promise((resolve) => child.once("exit", resolve));
-      child.kill("SIGKILL");
+      // The whole process group, so no helper process outlives the test.
+      try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
       await exited;
     }
     child.stderr.destroy();
-    rmSync(profile, { recursive: true, force: true });
+    // Chrome's helper processes can still be writing to the profile for a moment
+    // after the main process is gone, so retry the removal. A leftover temporary
+    // folder never fails the test or keeps the run alive.
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* temporary folder */ }
   };
   try {
     const ws = await new Promise((resolve, reject) => {
@@ -98,8 +99,11 @@ describe("the network buffer cap, against a throwaway headless browser", { skip:
     browserHandle = await startBrowser();
   });
   after(async () => {
-    await browserHandle?.stop();
-    await new Promise((resolve) => (site ? site.close(resolve) : resolve()));
+    try { await browserHandle?.stop(); }
+    finally {
+      site?.closeAllConnections();
+      await new Promise((resolve) => (site ? site.close(resolve) : resolve()));
+    }
   });
 
   test("a response over 1 MB cannot be read back, and one under 1 MB can", async () => {
@@ -107,17 +111,20 @@ describe("the network buffer cap, against a throwaway headless browser", { skip:
     try {
       const context = browser.contexts()[0] ?? await browser.newContext();
       const page = await context.newPage();
-      const responses = new Map();
-      page.on("response", (response) => { responses.set(new URL(response.url()).pathname, response); });
+      const fetched = async (path) => {
+        const response = page.waitForResponse((r) => new URL(r.url()).pathname === path);
+        await page.evaluate((p) => fetch(p).then((r) => r.arrayBuffer()), path);
+        const done = await response;
+        await done.finished();
+        return done;
+      };
       await page.goto(siteUrl, { waitUntil: "domcontentloaded" });
-      await page.waitForFunction(() => document.title === "done", null, { timeout: 60000 });
-      const big = responses.get("/big");
-      const small = responses.get("/small");
-      assert.ok(big && small, "the page fetched both responses");
-      await big.finished();
-      await small.finished();
 
+      // One at a time, so the small body is read before the big one can push
+      // it out of the 1 MB total: this proves a cap, not a broken body read.
+      const small = await fetched("/small");
       assert.equal((await small.body()).length, SMALL_BYTES, "a body under the cap is still readable");
+      const big = await fetched("/big");
       await assert.rejects(() => big.body(), "a body over the cap is not kept, so it cannot be read");
     } finally {
       await browser.close();
