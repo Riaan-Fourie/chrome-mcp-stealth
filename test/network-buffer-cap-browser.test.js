@@ -13,7 +13,9 @@
 // has none. Off CI, with no browser installed, it skips.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { createServer } from "node:http";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -125,9 +127,35 @@ describe("the network buffer cap, against a throwaway headless browser", { skip:
       const small = await fetched("/small");
       assert.equal((await small.body()).length, SMALL_BYTES, "a body under the cap is still readable");
       const big = await fetched("/big");
-      await assert.rejects(() => big.body(), "a body over the cap is not kept, so it cannot be read");
+      // Chromium's own answer for a body it did not keep, not any error: a closed
+      // page or a dropped connection would not match.
+      await assert.rejects(() => big.body(), /Protocol error \(Network\.getResponseBody\): .*(evicted from inspector cache|No resource with given identifier)/,
+        "a body over the cap is not kept, so it cannot be read");
     } finally {
       await browser.close();
+    }
+  });
+
+  // The exact parameters on the wire. A 3 MB body is over the per-resource
+  // limit alone, so the behaviour test above would pass with only that limit set.
+  // This reads Playwright's own protocol log (DEBUG=pw:protocol) from a child
+  // process that connects to the same browser and opens one page.
+  test("Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576", async () => {
+    const script = `import { chromium } from "playwright-core";
+      const browser = await chromium.connectOverCDP(process.argv[1]);
+      const context = browser.contexts()[0] ?? await browser.newContext();
+      await (await context.newPage()).goto(process.argv[2]);
+      await browser.close();`;
+    const { stderr } = await promisify(execFile)(process.execPath,
+      ["--input-type=module", "-e", script, browserHandle.endpoint, siteUrl],
+      { cwd: fileURLToPath(new URL("..", import.meta.url)), env: { ...process.env, DEBUG: "pw:protocol" }, timeout: 60000 });
+    const sends = stderr.split("\n")
+      .map((line) => line.match(/SEND ► (\{.*\})\s*$/)?.[1])
+      .filter(Boolean).map((json) => JSON.parse(json))
+      .filter((message) => message.method === "Network.enable");
+    assert.ok(sends.length >= 1, "Playwright sent Network.enable");
+    for (const send of sends) {
+      assert.deepEqual(send.params, { maxTotalBufferSize: 1048576, maxResourceBufferSize: 1048576 });
     }
   });
 });
