@@ -1,0 +1,13 @@
+diff --git a/node_modules/playwright-core/lib/server/chromium/crNetworkManager.js b/node_modules/playwright-core/lib/server/chromium/crNetworkManager.js
+index c1f2c4d..c2d3f3a 100644
+--- a/node_modules/playwright-core/lib/server/chromium/crNetworkManager.js
++++ b/node_modules/playwright-core/lib/server/chromium/crNetworkManager.js
+@@ -78,7 +78,7 @@ class CRNetworkManager {
+     }
+     this._sessions.set(session, sessionInfo);
+     await Promise.all([
+-      session.send("Network.enable"),
++      session.send("Network.enable", { maxTotalBufferSize: 1048576, maxResourceBufferSize: 1048576 }),
+       this._updateProtocolRequestInterceptionForSession(
+         sessionInfo,
+         true

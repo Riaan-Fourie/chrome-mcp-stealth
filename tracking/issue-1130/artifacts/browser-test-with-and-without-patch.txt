@@ -1,0 +1,50 @@
+$ node --test test/network-buffer-cap-browser.test.js   (patch applied)
+▶ the network buffer cap, against a throwaway headless browser
+  ✔ a response over 1 MB cannot be read back, and one under 1 MB can (290.730041ms)
+✔ the network buffer cap, against a throwaway headless browser (768.450542ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 985.462125
+exit=0
+
+$ npx patch-package --reverse   (patch removed through patch-package)
+Applying patches...
+playwright-core@1.58.2 ✔
+limits in crNetworkManager.js: 0
+
+$ node --test test/network-buffer-cap-browser.test.js   (patch removed)
+▶ the network buffer cap, against a throwaway headless browser
+  ✖ a response over 1 MB cannot be read back, and one under 1 MB can (249.623ms)
+✖ the network buffer cap, against a throwaway headless browser (350.799625ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 803.820667
+
+✖ failing tests:
+
+test at test/network-buffer-cap-browser.test.js:105:3
+✖ a response over 1 MB cannot be read back, and one under 1 MB can (249.623ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection: a body over the cap is not kept, so it cannot be read
+      at async TestContext.<anonymous> (file:///Users/riaanfourie/Personal%20Projects/Jarvis/Jarvis/repos/chrome-mcp--feat-1130-cap-network-buffer/test/network-buffer-cap-browser.test.js:121:7)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1535:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+exit=1
+
+$ npx patch-package --error-on-fail   (patch re-applied)
+Applying patches...
+playwright-core@1.58.2 ✔
+limits in crNetworkManager.js: 1

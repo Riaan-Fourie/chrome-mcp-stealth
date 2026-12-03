@@ -68,6 +68,8 @@ Additionally, all output is scanned for credential patterns (API keys, tokens, J
    npm start
    ```
 
+   `npm install` and `npm ci` also apply a small patch to `playwright-core` (see "Network buffer cap" below).
+
 3. Register in your MCP config:
    ```json
    {
@@ -105,6 +107,19 @@ read or parsed leaves the block off. The server reads the file once, at start, a
 `no settings file`, `no teams_block key`, `other value` or `unreadable`. It is not a tool argument, a request
 header or an environment variable. See [ADR 0003](docs/adr/0003-teams-block-is-a-setting.md).
 
+## Network buffer cap
+
+Playwright's one Chromium `Network.enable` call sends no limits, so Chromium keeps up to 200 MB of response
+bodies for each tab, for each DevTools client. chrome-mcp never reads a response body, so a patch makes that
+call send `maxTotalBufferSize` and `maxResourceBufferSize` of 1 MB (1048576 bytes). The patch is
+`patches/playwright-core+1.58.2.patch`, applied by `patch-package` from `postinstall`. If it cannot apply,
+`npm ci` fails and names it.
+
+`playwright-core` is pinned to exactly 1.58.2. Upgrading it means making a new patch for the new version:
+`test/network-buffer-cap.test.js` fails until the cap is present again. The start line says whether it is:
+`chrome-mcp: serving ... buffer cap 1 MB: present`, or `MISSING`. See
+[ADR 0004](docs/adr/0004-cap-the-network-buffer.md).
+
 ## Stealth-Only Domains
 
 LinkedIn (`linkedin.com`, `www.linkedin.com`) enforces stealth mode — fast mode is blocked. This is enforced at 5 layers: navigation, mode switch, every interaction, post-redirect, and tab switch.
@@ -112,7 +127,8 @@ LinkedIn (`linkedin.com`, `www.linkedin.com`) enforces stealth mode — fast mod
 ## Dependencies
 
 - `@modelcontextprotocol/sdk` — MCP protocol implementation
-- `playwright-core` — Chrome DevTools Protocol connection
+- `playwright-core` — Chrome DevTools Protocol connection (pinned to 1.58.2, patched at install)
+- `patch-package` — applies the committed patch to `playwright-core` at install
 
 ## License
 

@@ -2,6 +2,18 @@
 
 Session log. One short entry per work session.
 
+## 2026-12-03 - The network buffer is capped at 1 MB (Jarvis #1130)
+
+- `playwright-core` pinned to 1.58.2. `patches/playwright-core+1.58.2.patch`, applied by `patch-package
+  --error-on-fail` from `postinstall`, makes its one `Network.enable` send 1 MB limits. A patch that cannot
+  apply fails `npm ci` and names the file.
+- `checkNetworkBufferCap()` in `index.js` is the one check. The start line (HTTP, and a new stdio line) says
+  `buffer cap 1 MB: present` or `MISSING`; the static test uses the same function. `package-lock.json` fixed to
+  agree with `package.json` (2.2.0, `engines`).
+- Tests: `test/network-buffer-cap.test.js` (static, never skips) and `test/network-buffer-cap-browser.test.js`
+  (a throwaway headless browser: a body over 1 MB cannot be read back; fails without the patch). ADR 0004.
+  Not deployed: the lead restarts.
+
 ## 2026-12-03 - The Teams block is off unless a settings file switches it on (Jarvis #1147)
 
 - `~/.config/jarvis/chrome-mcp.json` with `"teams_block": "on"` switches the block on; anything else, or no
