@@ -1,0 +1,4 @@
+mode: stock (hook admits every target)
+3a. no prerender target appeared in this browser (speculation rules prerender not available here)
+3b. after the click: Error: locator.evaluate: Timeout 5000ms exceeded. | page_info -> (chrome_page_info did not return in 20 s)
+3c. Chrome's pages after the click: ["about:blank subtype=- attached=true","/spec subtype=- attached=true"]

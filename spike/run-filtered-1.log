@@ -1,0 +1,50 @@
+throwaway browser chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell at http://127.0.0.1:54108, pid 97852
+PASS 1. baseline: a tab with no client attached, 40 x 1.14 MB fetched :: {"pid":97874,"beforeMB":14,"afterMB":60,"grewMB":46,"title":"fetched:45600000:ctrl"}
+PASS 3. the server connects and opens its own tab :: Navigated to http://owned.test:54107/owned
+PASS 4. a foreign tab opened after the server connected loads and runs its script :: 221 ms from the open to "ran:after"
+PASS 5a. the page with a cross-site frame reached load
+PASS 5b. fast type into a selector
+PASS 5c. fast click, a trusted event
+PASS 5d. a click inside the cross-site frame :: Clicked: #xf >> internal:control=enter-frame >> #fbtn
+PASS 5e. stealth type, every keydown trusted :: {"value":"\"Hi there\"","keydowns":8}
+PASS 5f. screenshot :: ["image"]
+PASS 5g. snapshot lists the page's controls :: 14 lines
+PASS 5h. scroll
+PASS 5i. three popups (link, noopener link, window.open) are in the server's tab list :: -> [0] http://owned.test:54107/owned
+   [1] http://popa.test:54107/popup?tag=link
+   [2] http://popb.test:54107/popup?tag=noopener
+   [3] http://popc.test:54107/popup?tag=open
+PASS 5j. the noopener popup can be selected and read
+PASS 5k. in an owned tab a service worker, a shared worker and a dedicated worker all run :: sw:from-sw shared:pong worker:pong
+PASS 6a. foreign tabs opened while the server opened its own were held, then let go :: 3 foreign tabs held then let go, 6 own tabs held then admitted, of 20 foreign tabs opened in the race
+PASS 6b. every one of them loaded and ran its script :: 20 of 20
+PASS 6c. the second session's own tabs are all in the server's list ::    [0] http://owned.test:54107/owned
+   [1] http://popa.test:54107/popup?tag=link
+   [2] http://popb.test:54107/popup?tag=noopener
+   [3] http://popc.test:54107/popup?tag=open
+   [4] http://127.0.0.1:54107/swpage
+   [5] http://owned.test:54107/popup?tag=own-0
+   [6] http://owned.test:54107/popup?tag=own-1
+   [7] http://owned.test:54107/popup?tag=own-2
+-> [8] http://owned.test:54107/popup?tag=own-3
+PASS 7a. every foreign tab shows attached: false :: []
+PASS 7b. every owned tab and popup shows attached: true :: 9 of 9
+PASS 7c. the service worker and the shared worker show attached: false :: ["shared_worker=false","service_worker=false","worker=true"]
+PASS 7d. the cross-site frame inside the owned tab is attached :: ["http://frame.test:54107/frame=true"]
+PASS 7e. no foreign tab is in the server's tab list ::    [0] http://owned.test:54107/owned
+   [1] http://popa.test:54107/popup?tag=link
+   [2] http://popb.test:54107/popup?tag=noopener
+   [3] http://popc.test:54107/popup?tag=open
+-> [4] http://127.0.0.1:54107/swpage
+   [5] http://owned.test:54107/popup?tag=own-0
+   [6] http://owned.test:54107/popup?tag=own-1
+   [7] http://owned.test:54107/popup?tag=own-2
+   [8] http://owned.test:54107/popup?tag=own-3
+PASS 8a. a foreign tab opened after the server connected, while it is connected, 40 x 1.14 MB fetched :: {"pid":98023,"beforeMB":15,"afterMB":60,"grewMB":45,"title":"fetched:45600000:after"}
+PASS 8b. a foreign tab open before the server connected, while it is connected, same fetch :: {"pid":97976,"beforeMB":15,"afterMB":60,"grewMB":45,"title":"fetched:45600000:before"}
+PASS 9. positive control: one client with uncapped Network.enable, same fetch :: {"pid":98337,"beforeMB":14,"afterMB":125,"grewMB":111,"title":"fetched:45600000:pos"}
+PASS 9b. the patched server added no buffer to the foreign tabs (no more than 20 MB over no client, and at least 30 MB under the control) :: {"none":46,"patchedAfter":45,"patchedBefore":45,"uncapped":111}
+PASS 10. ending the sessions closed every owned tab and popup :: []
+PASS 11. control: stock connectOverCDP attaches every foreign tab :: 23 of 23 attached
+
+28 passed, 0 failed

@@ -1,0 +1,5 @@
+chrome-mcp: serving every session on http://127.0.0.1:33502/mcp (CDP http://127.0.0.1:49887, buffer cap 1 MB: present, tab idle 2 hours, blank idle 10 minutes, cap 5 tabs per session, disconnect after 5 minutes, state dir <path>)
+chrome-mcp: connected to Chrome (CDP http://127.0.0.1:49887)
+chrome-mcp: closed tab 74C866B3 on site.test:49876 (session ended, session 60b25e70)
+chrome-mcp: session 60b25e70 ended (DELETE from the client): closed 1 of its 1 tab(s)
+chrome-mcp: stopping (SIGTERM): closed 1 of 1 tab(s)

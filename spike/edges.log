@@ -1,0 +1,5 @@
+1. context.newPage() on a marked connection: threw "browserContext.newPage: Cannot read properties of undefined (reading '_page')"
+2. the server lists 1 tab(s); Chrome has 3 page(s); chrome_tabs close -> "Cannot close last tab"
+3a. no prerender target appeared in this browser (speculation rules prerender not available here)
+3b. after the click: Clicked: #next | page_info -> URL: http://site.test:55609/next | Title: next
+3c. Chrome's pages after the click: ["/next subtype=- attached=true","about:blank subtype=- attached=false","about:blank subtype=- attached=false"]

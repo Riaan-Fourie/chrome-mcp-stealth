@@ -1,0 +1,50 @@
+chrome-mcp: Teams block off (no settings file)
+chrome-mcp: serving every session on http://127.0.0.1:33168/mcp (CDP http://127.0.0.1:54192, buffer cap 1 MB: present, tab idle 2 hours, blank idle 10 minutes, cap 5 tabs per session, disconnect after 5 minutes, state dir <path>)
+chrome-mcp: spike: let go of page 0AA3EE7B on fbefore.test:54190
+chrome-mcp: spike: let go of page 6832A4EB on fctrl.test:54190
+chrome-mcp: spike: let go of page EAA19A22 on about:blank
+chrome-mcp: connected to Chrome (CDP http://127.0.0.1:54192)
+chrome-mcp: spike: held page 9A479B57 until createTarget replied
+chrome-mcp: spike: let go of page E3ED7E9F on about:blank
+chrome-mcp: spike: held page 9B1DE5DE until createTarget replied
+chrome-mcp: spike: let go of service_worker E220DE54 on 127.0.0.1:54190
+chrome-mcp: spike: let go of shared_worker 801ECFCF on 127.0.0.1:54190
+chrome-mcp: spike: held page B60234DC until createTarget replied
+chrome-mcp: spike: held page 1CD45B1B until createTarget replied
+chrome-mcp: spike: let go of page B60234DC on about:blank
+chrome-mcp: spike: let go of page 32AEA3CF on about:blank
+chrome-mcp: spike: let go of page 8825A5DE on about:blank
+chrome-mcp: spike: let go of page CEC45519 on about:blank
+chrome-mcp: spike: let go of page BECE16C2 on about:blank
+chrome-mcp: spike: held page 29D12B03 until createTarget replied
+chrome-mcp: spike: let go of page B059D8D3 on about:blank
+chrome-mcp: spike: let go of page 783F5B49 on about:blank
+chrome-mcp: spike: let go of page 8614C15E on about:blank
+chrome-mcp: spike: let go of page D2218557 on about:blank
+chrome-mcp: spike: let go of page 29F99325 on about:blank
+chrome-mcp: spike: held page AFAEE6C0 until createTarget replied
+chrome-mcp: spike: let go of page 01418D11 on about:blank
+chrome-mcp: spike: let go of page E539FEF0 on about:blank
+chrome-mcp: spike: let go of page F9827BC4 on about:blank
+chrome-mcp: spike: let go of page 9BD1E21D on about:blank
+chrome-mcp: spike: let go of page BAF03858 on about:blank
+chrome-mcp: spike: held page 8E1BBC91 until createTarget replied
+chrome-mcp: spike: held page A87F2EA2 until createTarget replied
+chrome-mcp: spike: let go of page 8E1BBC91 on about:blank
+chrome-mcp: spike: let go of page 3F498346 on about:blank
+chrome-mcp: spike: let go of page B301E8A1 on about:blank
+chrome-mcp: spike: let go of page 388B9FA3 on about:blank
+chrome-mcp: spike: let go of page F9C6A349 on about:blank
+chrome-mcp: spike: let go of page 23998B4E on about:blank
+chrome-mcp: closed tab 9A479B57 on owned.test:54190 (session ended, session 0877c63c)
+chrome-mcp: closed tab DA381002 on popa.test:54190 (session ended, session 0877c63c)
+chrome-mcp: closed tab 403F14A5 on popb.test:54190 (session ended, session 0877c63c)
+chrome-mcp: closed tab 7FDE51A9 on popc.test:54190 (session ended, session 0877c63c)
+chrome-mcp: closed tab 9B1DE5DE on 127.0.0.1:54190 (session ended, session 0877c63c)
+chrome-mcp: session 0877c63c ended (DELETE from the client): closed 5 of its 5 tab(s)
+chrome-mcp: closed tab 1CD45B1B on owned.test:54190 (session ended, session f9f177cc)
+chrome-mcp: closed tab 29D12B03 on owned.test:54190 (session ended, session f9f177cc)
+chrome-mcp: closed tab AFAEE6C0 on owned.test:54190 (session ended, session f9f177cc)
+chrome-mcp: closed tab A87F2EA2 on owned.test:54190 (session ended, session f9f177cc)
+chrome-mcp: session f9f177cc ended (DELETE from the client): closed 4 of its 4 tab(s)
+chrome-mcp: stopping (SIGTERM): closed 0 of 0 tab(s)

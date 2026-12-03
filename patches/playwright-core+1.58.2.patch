@@ -1,3 +1,41 @@
+diff --git a/node_modules/playwright-core/lib/server/chromium/chromium.js b/node_modules/playwright-core/lib/server/chromium/chromium.js
+index adff861..79a1ffa 100644
+--- a/node_modules/playwright-core/lib/server/chromium/chromium.js
++++ b/node_modules/playwright-core/lib/server/chromium/chromium.js
+@@ -100,6 +100,7 @@ class Chromium extends import_browserType.BrowserType {
+       const browserProcess = { close: doClose, kill: doClose };
+       const persistent = { noDefaultViewport: true };
+       const browserOptions = {
++        ownTabsOnly: Object.keys(headersMap).some((name) => name.toLowerCase() === "x-chrome-mcp-own-tabs"),
+         slowMo: options.slowMo,
+         name: "chromium",
+         isChromium: true,
+diff --git a/node_modules/playwright-core/lib/server/chromium/crBrowser.js b/node_modules/playwright-core/lib/server/chromium/crBrowser.js
+index 9cf6f63..fb4618e 100644
+--- a/node_modules/playwright-core/lib/server/chromium/crBrowser.js
++++ b/node_modules/playwright-core/lib/server/chromium/crBrowser.js
+@@ -140,9 +140,20 @@ class CRBrowser extends import_browser.Browser {
+   async _waitForAllPagesToBeInitialized() {
+     await Promise.all([...this._crPages.values()].map((crPage) => crPage._page.waitForInitializedOrError()));
+   }
+-  _onAttachedToTarget({ targetInfo, sessionId, waitingForDebugger }) {
++  _onAttachedToTarget(event) {
++    const { targetInfo, sessionId, waitingForDebugger } = event;
+     if (targetInfo.type === "browser")
+       return;
++    if (this.options.ownTabsOnly && !event.admitted) {
++      const admit = globalThis[Symbol.for("chrome-mcp.admitTarget")];
++      const letGo = () => this._session.createChildSession(sessionId).detach().catch(() => {});
++      let verdict = false;
++      try { verdict = admit ? admit(targetInfo) : false; } catch { }
++      if (verdict && typeof verdict.then === "function")
++        return void verdict.then((ok) => ok === true ? this._onAttachedToTarget({ ...event, admitted: true }) : letGo(), letGo);
++      if (verdict !== true)
++        return void letGo();
++    }
+     const session = this._session.createChildSession(sessionId);
+     (0, import_assert.assert)(targetInfo.browserContextId, "targetInfo: " + JSON.stringify(targetInfo, null, 2));
+     let context = this._contexts.get(targetInfo.browserContextId) || null;
 diff --git a/node_modules/playwright-core/lib/server/chromium/crNetworkManager.js b/node_modules/playwright-core/lib/server/chromium/crNetworkManager.js
 index c1f2c4d..c2d3f3a 100644
 --- a/node_modules/playwright-core/lib/server/chromium/crNetworkManager.js

@@ -653,13 +653,40 @@ async function pageForTarget(targetId) {
   return null;
 }
 
+// SPIKE (Jarvis #1132): the patched Playwright asks this before it attaches to
+// any top-level target, and lets go of every target it refuses: resumed if it
+// waits, then detached, with no page object and no domain enabled on it.
+// Admitted: a tab in the registry, a page whose opener is in it (a popup, which
+// joins the opener's owner here, before it runs), and the tab createTarget is
+// opening right now. Chrome reports that tab before the createTarget reply, so
+// it waits, paused, for the reply. Refused: everything else, service workers
+// and shared workers included.
+let creatingTab = null; // the target id the createTarget under way will return
+function admitTarget(targetInfo) {
+  const refuse = () => { log(`spike: let go of ${targetInfo.type} ${shortId(targetInfo.targetId)} on ${hostOf(targetInfo.url)}`); return false; };
+  if (targetInfo.type !== "page") return refuse();
+  if (ownedTabs.has(targetInfo.targetId)) return true;
+  const opener = targetInfo.openerId && ownedTabs.get(targetInfo.openerId);
+  if (opener) { ownTab(targetInfo.targetId, opener.session); return true; }
+  if (creatingTab) {
+    log(`spike: held page ${shortId(targetInfo.targetId)} until createTarget replied`);
+    return creatingTab.then((id) => id === targetInfo.targetId || refuse(), () => refuse());
+  }
+  return refuse();
+}
+globalThis[Symbol.for("chrome-mcp.admitTarget")] = admitTarget;
+
 // Runs inside the tab queue. The tab joins the registry in the same step as
 // the createTarget reply, with no await in between (#1129 decision 2): a tab
 // never exists in Chrome as this server's without being in the registry.
 async function openBackgroundTabNow(owner) {
   await connectBrowser();
   const checked = new Set(defaultContext.pages());
-  const { targetId } = await browserCdp.send("Target.createTarget", { url: "about:blank", background: true });
+  const creating = browserCdp.send("Target.createTarget", { url: "about:blank", background: true });
+  creatingTab = creating.then((reply) => reply.targetId);
+  creatingTab.catch(() => {}); // a failed create is reported below, not as an unhandled rejection
+  let targetId;
+  try { ({ targetId } = await creating); } finally { creatingTab = null; }
   ownTab(targetId, owner);
   const deadline = Date.now() + 10000;
   while (Date.now() < deadline) {
@@ -880,7 +907,8 @@ async function connectBrowser() {
   if (browser?.isConnected()) return;
   connecting ??= (async () => {
     browser = null; defaultContext = null; browserCdp = null;
-    const connected = await chromium.connectOverCDP(CDP_ENDPOINT);
+    // SPIKE (Jarvis #1132): the header asks the patched Playwright to attach only to admitted targets.
+    const connected = await chromium.connectOverCDP(CDP_ENDPOINT, { headers: { "x-chrome-mcp-own-tabs": "1" } });
     try {
       const contexts = connected.contexts();
       if (contexts.length === 0) throw new Error("No browser contexts found. Is Chrome running?");
