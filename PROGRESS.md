@@ -2,6 +2,14 @@
 
 Session log. One short entry per work session.
 
+## 2026-12-03 - Agents never open Teams (Jarvis #1125)
+
+- Teams hosts and `msteams:` refused at navigate, new tab, tab select and link click.
+- `TeamsGuard`: a second CDP connection; Fetch blocks Teams requests in the session's own tabs and their
+  popups, so redirects, scripts and clicks cannot load Teams. Other tabs are never blocked. ADR 0002.
+- Tests: `test/teams.test.js` (stdio and HTTP, a throwaway headless browser and a local stand-in host).
+  Node 22 or later. Not deployed: the lead restarts the launchd server.
+
 ## 2026-11-24 - One server for every session, over HTTP (Jarvis #922)
 
 - `node index.js --http <port>`: streamable HTTP on 127.0.0.1; one shared Chrome connection; each MCP
