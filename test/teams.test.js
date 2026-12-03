@@ -165,30 +165,70 @@ function startSite() {
   }));
 }
 
+// Teardown never throws and never waits for ever: a child that ignores
+// SIGTERM gets SIGKILL, and its pipes are dropped so a grandchild that still
+// holds one cannot keep this test process alive.
+async function stopChild(child, graceMs = 5000) {
+  if (!child) return;
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise((r) => child.once("exit", r));
+    child.kill();
+    const hard = setTimeout(() => child.kill("SIGKILL"), graceMs);
+    let giveUp;
+    await Promise.race([exited, new Promise((r) => { giveUp = setTimeout(r, graceMs * 2); })]);
+    clearTimeout(hard);
+    clearTimeout(giveUp);
+  }
+  for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.destroy();
+  child.unref();
+}
+
+// A browser's helper processes can still be writing to the profile as it
+// exits (ENOTEMPTY on Linux). Retry, then leave the folder rather than fail.
+function removeQuietly(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    console.error(`teams.test: left ${dir} behind (${error.code})`);
+  }
+}
+
+function closeSite(site) {
+  if (!site) return;
+  site.server.closeAllConnections();
+  site.server.close();
+}
+
 // One small headless browser for the whole file. It resolves the test hosts
 // to the local server and every other name to nothing.
 async function startBrowser() {
   const profile = mkdtempSync(join(tmpdir(), "chrome-mcp-teams-test-"));
   const rules = "MAP teams.test 127.0.0.1, MAP *.teams.test 127.0.0.1, MAP safe.test 127.0.0.1, MAP * ~NOTFOUND";
-  const child = spawn(BROWSER.bin, [...BROWSER.args, "--remote-debugging-port=0", `--user-data-dir=${profile}`,
-    "--no-first-run", "--no-default-browser-check", `--host-resolver-rules=${rules}`, "about:blank"],
-    { stdio: ["ignore", "ignore", "pipe"] });
-  const ws = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("headless browser did not start")), 20000);
-    child.stderr.on("data", (d) => { const m = String(d).match(/DevTools listening on (ws:\/\/\S+)/); if (m) { clearTimeout(timer); resolve(m[1]); } });
-    child.once("exit", (code) => reject(new Error(`headless browser exited ${code}`)));
-  });
-  const endpoint = `http://127.0.0.1:${new URL(ws).port}`;
-  return {
-    endpoint,
-    targets: async () => (await (await fetch(`${endpoint}/json/list`)).json()).filter((t) => t.type === "page"),
-    openUnownedTab: async (url) => (await fetch(`${endpoint}/json/new?${url}`, { method: "PUT" })).json(),
-    stop: async () => {
-      child.kill();
-      await new Promise((r) => (child.exitCode !== null ? r() : child.once("exit", r)));
-      rmSync(profile, { recursive: true, force: true });
-    },
+  let child;
+  const stop = async () => {
+    try { await stopChild(child); } finally { removeQuietly(profile); }
   };
+  try {
+    child = spawn(BROWSER.bin, [...BROWSER.args, "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+      "--no-first-run", "--no-default-browser-check", `--host-resolver-rules=${rules}`, "about:blank"],
+      { stdio: ["ignore", "ignore", "pipe"] });
+    const ws = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("headless browser did not start")), 20000);
+      child.stderr.on("data", (d) => { const m = String(d).match(/DevTools listening on (ws:\/\/\S+)/); if (m) { clearTimeout(timer); resolve(m[1]); } });
+      child.once("error", (error) => { clearTimeout(timer); reject(error); });
+      child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`headless browser exited ${code}`)); });
+    });
+    const endpoint = `http://127.0.0.1:${new URL(ws).port}`;
+    return {
+      endpoint,
+      targets: async () => (await (await fetch(`${endpoint}/json/list`)).json()).filter((t) => t.type === "page"),
+      openUnownedTab: async (url) => (await fetch(`${endpoint}/json/new?${url}`, { method: "PUT" })).json(),
+      stop,
+    };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
 }
 
 async function connectStdio(endpoint) {
@@ -197,35 +237,44 @@ async function connectStdio(endpoint) {
     command: process.execPath, args: [FIXTURE, "--stdio"],
     env: { ...process.env, CDP_ENDPOINT: endpoint }, stderr: "ignore",
   }));
-  return { client, stop: () => client.close() };
+  return { client, stop: () => client.close().catch(() => {}) };
 }
 
 async function connectHttp(endpoint) {
   const port = 32000 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, [FIXTURE, "--http", String(port)],
     { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, CDP_ENDPOINT: endpoint } });
-  await new Promise((resolve, reject) => {
-    child.stderr.on("data", (d) => { if (String(d).includes("serving every session")) resolve(); });
-    child.once("exit", (code) => reject(new Error(`server exited ${code}`)));
-  });
   const client = new Client({ name: "teams-test", version: "0" });
   const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`));
-  await client.connect(transport);
-  return {
-    client,
-    stop: async () => {
+  const stop = async () => {
+    try {
       await transport.terminateSession().catch(() => {});
-      await client.close();
-      child.kill();
-      await new Promise((r) => (child.exitCode !== null ? r() : child.once("exit", r)));
-    },
+      await client.close().catch(() => {});
+    } finally {
+      await stopChild(child);
+    }
   };
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("server did not start")), 20000);
+      child.stderr.on("data", (d) => { if (String(d).includes("serving every session")) { clearTimeout(timer); resolve(); } });
+      child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`server exited ${code}`)); });
+    });
+    await client.connect(transport);
+    return { client, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
 }
 
-describe("the Teams block, against a throwaway headless browser", { skip: BROWSER ? false : "no headless browser installed" }, () => {
+// A whole-suite limit, so a stuck browser call fails the run instead of hanging it.
+describe("the Teams block, against a throwaway headless browser", { skip: BROWSER ? false : "no headless browser installed", timeout: 180000 }, () => {
   let site, browser;
-  before(async () => { site = await startSite(); browser = await startBrowser(); });
-  after(async () => { await browser?.stop(); site?.server.close(); });
+  before(async () => { site = await startSite(); browser = await startBrowser(); }, { timeout: 60000 });
+  after(async () => {
+    try { await browser?.stop(); } finally { closeSite(site); }
+  });
 
   for (const [mode, connect] of [["stdio", connectStdio], ["http", connectHttp]]) {
     describe(`in ${mode} mode`, () => {
