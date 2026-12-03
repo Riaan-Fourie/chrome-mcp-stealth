@@ -8,8 +8,9 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { chromium } from "playwright-core";
 import { pathToFileURL } from "node:url";
-import { realpathSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { realpathSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join as joinPath, resolve as resolvePath } from "node:path";
 import { createRequire } from "node:module";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createServer as createHttpServer } from "node:http";
@@ -281,6 +282,50 @@ function isTeamsUrl(url, extraHosts = []) {
   if (TEAMS_SCHEMES.some((s) => raw.toLowerCase().startsWith(s))) return true;
   const hosts = teamsHostsFor(extraHosts);
   return teamsHost(raw, hosts) || teamsHost(`https://${raw}`, hosts);
+}
+
+// Jarvis #1147: the whole block is behind one setting, off unless the settings
+// file says "on". The file is read once, at start, by configureTeamsBlock().
+// This one value is the only switch: the tool-level refusals (teamsRefused) and
+// the request-level guard (guardOwnedTab) both read it, and nothing else does.
+// It is never a tool argument, a request header or an environment variable.
+const SETTINGS_FILE = joinPath(homedir(), ".config", "jarvis", "chrome-mcp.json");
+let teamsBlockOn = false;
+
+// Reads the settings file and says whether the block is on. Only the exact
+// string "on" switches it on. Everything else is off, with one reason.
+function readTeamsSetting(path = SETTINGS_FILE) {
+  let raw;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    return { on: false, reason: error.code === "ENOENT" ? "no settings file" : "unreadable" };
+  }
+  let settings;
+  try {
+    settings = JSON.parse(raw);
+  } catch {
+    return { on: false, reason: "unreadable" };
+  }
+  if (settings === null || typeof settings !== "object" || Array.isArray(settings)) return { on: false, reason: "unreadable" };
+  if (!Object.hasOwn(settings, "teams_block")) return { on: false, reason: "no teams_block key" };
+  if (settings.teams_block !== "on") return { on: false, reason: "other value" };
+  return { on: true, reason: "settings file" };
+}
+
+// Called once at start. `path` is for tests: the production entry point passes none.
+function configureTeamsBlock(path = SETTINGS_FILE) {
+  const setting = readTeamsSetting(path);
+  teamsBlockOn = setting.on;
+  console.error(`chrome-mcp: Teams block ${setting.on ? "on" : "off"} (${setting.reason})`);
+  return setting;
+}
+
+function isTeamsBlockOn() { return teamsBlockOn; }
+
+// The refusal text when the block is on and the address is Teams, else null.
+function teamsRefused(url, session) {
+  return teamsBlockOn && isTeamsUrl(url, session.extraTeamsHosts) ? teamsRefusal(url) : null;
 }
 
 function teamsRefusal(url) {
@@ -682,6 +727,7 @@ async function ensureTeamsGuard() {
 // A tab the session opened is guarded before it is used, and again if the
 // guard had to reconnect. A tab that cannot be guarded is not used.
 async function guardOwnedTab(session, page) {
+  if (!teamsBlockOn) return; // off: no guard, no extra CDP connection (Jarvis #1147)
   const guard = await ensureTeamsGuard();
   if (session.guard === guard && session.guardedPage === page) return;
   try {
@@ -851,7 +897,8 @@ async function handleTool(name, args) {
       return msg;
     }
     case "chrome_navigate": {
-      if (isTeamsUrl(args.url, S().extraTeamsHosts)) return teamsRefusal(args.url);
+      const teamsNavigate = teamsRefused(args.url, S());
+      if (teamsNavigate) return teamsNavigate;
       const domainCheck = checkDomain(args.url);
       if (domainCheck.blocked) return `BLOCKED: Navigation to ${domainCheck.domain} not allowed.`;
       // Auto-enforce stealth on stealth-only domains, auto-restore fast when leaving
@@ -900,7 +947,8 @@ async function handleTool(name, args) {
       // to Teams (a script, a redirect, a popup) is stopped by the TeamsGuard.
       const href = await S().page.locator(args.selector).first()
         .evaluate((el) => el.closest("a[href], area[href]")?.href ?? null, null, { timeout: 5000 });
-      if (href && isTeamsUrl(href, S().extraTeamsHosts)) return teamsRefusal(href);
+      const teamsClick = href && teamsRefused(href, S());
+      if (teamsClick) return teamsClick;
       const domainCheck = checkDomain(S().page.url());
       if (isStealth) await humanClick(S().page, args.selector);
       else { await S().page.click(args.selector, { timeout: 5000 }); }
@@ -933,7 +981,8 @@ async function handleTool(name, args) {
           if (args.index >= 0 && args.index < pages.length) {
             // A tab already on Teams is the person's own: it is refused, and
             // never blocked or touched.
-            if (isTeamsUrl(pages[args.index].url(), S().extraTeamsHosts)) return teamsRefusal(pages[args.index].url());
+            const teamsSelect = teamsRefused(pages[args.index].url(), S());
+            if (teamsSelect) return teamsSelect;
             S().page = pages[args.index];
             S().ownsPage = false; // selected, not opened: never closed with the session
             // #844: no bringToFront here, it steals focus. LinkedIn only.
@@ -947,7 +996,8 @@ async function handleTool(name, args) {
           }
           return "Invalid tab index";
         case "new": {
-          if (args.url && isTeamsUrl(args.url, S().extraTeamsHosts)) return teamsRefusal(args.url);
+          const teamsNewTab = args.url && teamsRefused(args.url, S());
+          if (teamsNewTab) return teamsNewTab;
           if (args.url) { const dc = checkDomain(args.url); if (dc.blocked) return `BLOCKED: ${dc.domain}`; }
           const newPage = await openGuardedTab(S());
           // The session owns the tab from the start, so a load that fails (a
@@ -1203,6 +1253,9 @@ export {
   getAccessibilityTree,
   isEntryPoint,
   isTeamsUrl,
+  readTeamsSetting,
+  configureTeamsBlock,
+  isTeamsBlockOn,
   teamsRefusal,
   withTeamsBlocks,
   TEAMS_HOSTS,
@@ -1265,6 +1318,7 @@ function isEntryPoint(moduleUrl, entryArg, cwd = process.cwd()) {
 const isMainModule = isEntryPoint(import.meta.url, process.argv[1]);
 if (isMainModule) {
   const port = parseHttpPort(process.argv.slice(2));
+  configureTeamsBlock();
   if (port === null) await createMcpServer(stdioSession).connect(new StdioServerTransport());
   else await serveHttp(port);
 }

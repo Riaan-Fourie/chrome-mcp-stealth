@@ -1,0 +1,20 @@
+throwaway headless browser at http://127.0.0.1:63368 (resolves no host, so no request leaves the machine)
+
+=== no settings file (server on port 33500) ===
+stderr at start:
+chrome-mcp: Teams block off (no settings file)
+chrome-mcp: serving every session on http://127.0.0.1:33500/mcp (CDP http://127.0.0.1:63368)
+chrome_navigate https://teams.microsoft.com/robots.txt ->
+Error: page.goto: net::ERR_NAME_NOT_RESOLVED at https://teams.microsoft.com/robots.txt
+Call log:
+  - navigating to "https://teams.microsoft.com/robots.txt", waiting until "domcontentloaded"
+
+
+=== settings file says on (server on port 33501) ===
+stderr at start:
+chrome-mcp: Teams block on (settings file)
+chrome-mcp: serving every session on http://127.0.0.1:33501/mcp (CDP http://127.0.0.1:63368)
+chrome_navigate https://teams.microsoft.com/robots.txt ->
+BLOCKED: https://teams.microsoft.com/robots.txt is Microsoft Teams, and agents may not open Teams in this Chrome.
+The person using this Chrome may be in a Teams call, and a Teams tab can join that call with the camera on.
+Use the Microsoft 365 connector tools for Teams chats, channels and messages instead.

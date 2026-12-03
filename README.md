@@ -33,7 +33,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for full implementation details.
 2. **Content sanitization** — Hidden/invisible elements are stripped before returning page text, preventing injection via zero-size or off-screen elements
 3. **Content spotlighting** — All page content is wrapped in `<EXTERNAL_CONTENT trust="untrusted">` tags with security footers
 4. **Domain controls** — Cloud metadata endpoints are blocked entirely; banking/email domains trigger warnings; stealth-only domains enforce stealth mode
-5. **No Microsoft Teams** - agents can never open Teams: Teams links are refused, and in the agent's own tabs every request to a Teams host is blocked before it leaves Chrome ([ADR 0002](docs/adr/0002-never-open-teams.md))
+5. **Microsoft Teams block (off by default)** - when switched on, agents cannot open Teams: Teams links are refused, and in the agent's own tabs every request to a Teams host is blocked before it leaves Chrome ([ADR 0002](docs/adr/0002-never-open-teams.md), [ADR 0003](docs/adr/0003-teams-block-is-a-setting.md))
 
 Additionally, all output is scanned for credential patterns (API keys, tokens, JWTs) and redacted before being returned.
 
@@ -89,6 +89,21 @@ tab and its own mode. Loopback only; requests from web pages are refused. See
 ```json
 { "chrome-stealth": { "type": "http", "url": "http://127.0.0.1:3140/mcp" } }
 ```
+
+## Microsoft Teams block
+
+The block is off unless a settings file switches it on. To switch it on, create
+`~/.config/jarvis/chrome-mcp.json` with this content and restart the server:
+
+```json
+{"teams_block": "on"}
+```
+
+Only the exact value `"on"` counts. A missing file, a missing key, any other value or a file that cannot be
+read or parsed leaves the block off. The server reads the file once, at start, and logs one line:
+`chrome-mcp: Teams block on (settings file)`, or `chrome-mcp: Teams block off (<reason>)` where the reason is
+`no settings file`, `no teams_block key`, `other value` or `unreadable`. It is not a tool argument, a request
+header or an environment variable. See [ADR 0003](docs/adr/0003-teams-block-is-a-setting.md).
 
 ## Stealth-Only Domains
 
