@@ -24,6 +24,11 @@ import { isTeamsUrl, teamsRefusal, withTeamsBlocks, newSession, TEAMS_HOSTS, TEA
 const ENTRY = fileURLToPath(new URL("../index.js", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixtures/teams-server.js", import.meta.url));
 
+// Every server this file starts lists its tabs in a temporary folder, never
+// the real one (Jarvis #1131).
+process.env.CHROME_MCP_STATE_DIR = mkdtempSync(join(tmpdir(), "chrome-mcp-teams-state-"));
+process.once("exit", () => rmSync(process.env.CHROME_MCP_STATE_DIR, { recursive: true, force: true }));
+
 describe("what counts as Teams", () => {
   test("the three Teams hosts, their subdomains and msteams: links", () => {
     for (const url of [
@@ -76,7 +81,17 @@ describe("what counts as Teams", () => {
 
   test("nothing in production turns the block off: no environment variable, flag or tool argument", () => {
     const source = readFileSync(ENTRY, "utf8");
-    assert.deepEqual(source.match(/process\.env\.\w+/g), ["process.env.CDP_ENDPOINT"]);
+    // Exactly these, each read by name (#1131 adds the tab limits). None of
+    // them is the Teams state, and nothing reads the environment by a computed name.
+    assert.deepEqual([...new Set(source.match(/process\.env\.\w+/g))].sort(), [
+      "process.env.CDP_ENDPOINT",
+      "process.env.CHROME_MCP_BLANK_IDLE_MS",
+      "process.env.CHROME_MCP_DISCONNECT_AFTER_MS",
+      "process.env.CHROME_MCP_STATE_DIR",
+      "process.env.CHROME_MCP_TAB_IDLE_MS",
+    ]);
+    assert.doesNotMatch(source, /process\.env(?!\.\w)/);
+    assert.doesNotMatch(source, /process\.env\.\w*TEAMS/i);
     assert.doesNotMatch(source, /argv[^\n]*teams/i);
     const schema = source.slice(source.indexOf("const tools = ["), source.indexOf("// TOOL HANDLERS"));
     assert.doesNotMatch(schema, /teams/i);

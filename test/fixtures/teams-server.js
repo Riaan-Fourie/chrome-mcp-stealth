@@ -2,8 +2,7 @@
 // with one extra host on the Teams block. Tests point that host at a local
 // server, so they prove the block without ever opening a real Teams page.
 // The production entry point is index.js, which takes no such option.
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { configureTeamsBlock, createMcpServer, newSession, serveHttp } from "../../index.js";
+import { configureTeamsBlock, newSession, serveHttp, serveStdio } from "../../index.js";
 
 const options = { extraTeamsHosts: ["teams.test"] };
 
@@ -13,4 +12,4 @@ const at = process.argv.indexOf("--settings");
 configureTeamsBlock(at === -1 ? "/nonexistent/chrome-mcp.json" : process.argv[at + 1]);
 
 if (process.argv[2] === "--http") await serveHttp(Number(process.argv[3]), options);
-else await createMcpServer(newSession(options)).connect(new StdioServerTransport());
+else await serveStdio(newSession(options));

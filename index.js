@@ -8,7 +8,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { chromium } from "playwright-core";
 import { pathToFileURL } from "node:url";
-import { realpathSync, readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, realpathSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join as joinPath, resolve as resolvePath } from "node:path";
 import { createRequire } from "node:module";
@@ -18,8 +18,27 @@ import { randomUUID } from "node:crypto";
 
 const CDP_ENDPOINT = process.env.CDP_ENDPOINT || "http://127.0.0.1:9222";
 
+// How long an agent tab lives (Jarvis #1131). Each limit is a whole number of
+// milliseconds; a value that is not one stops the server at start, by name.
+function readLimitMs(name, raw, fallback) {
+  if (raw === undefined || raw === "") return fallback;
+  if (!/^\d+$/.test(raw) || Number(raw) <= 0) throw new Error(`${name} must be a whole number of milliseconds above 0, got "${raw}"`);
+  return Number(raw);
+}
+
+const LIMITS = Object.freeze({
+  tabIdleMs: readLimitMs("CHROME_MCP_TAB_IDLE_MS", process.env.CHROME_MCP_TAB_IDLE_MS, 2 * 60 * 60 * 1000),
+  blankIdleMs: readLimitMs("CHROME_MCP_BLANK_IDLE_MS", process.env.CHROME_MCP_BLANK_IDLE_MS, 10 * 60 * 1000),
+  disconnectAfterMs: readLimitMs("CHROME_MCP_DISCONNECT_AFTER_MS", process.env.CHROME_MCP_DISCONNECT_AFTER_MS, 5 * 60 * 1000),
+  tabsPerSession: 5,
+});
+const STATE_DIR = process.env.CHROME_MCP_STATE_DIR || joinPath(homedir(), ".local", "state", "chrome-mcp");
+const MINUTE_CHECK_MS = 60 * 1000;
+const SHUTDOWN_BUDGET_MS = 5000;
+
 let browser = null;
 let defaultContext = null;
+let browserCdp = null; // a browser-level CDP session on Playwright's connection: Chrome's own target events
 let browserGen = 0; // bumped on every new CDP connection: a page from an older one is gone
 let connecting = null; // one connect at a time, however many sessions ask
 
@@ -31,8 +50,23 @@ let connecting = null; // one connect at a time, however many sessions ask
 // ============================================================
 // extraTeamsHosts is for tests only: it adds hosts to the Teams block (Jarvis
 // #1125) so a local server can stand in for Teams. It can never remove one.
+// Which tabs a session owns is not kept here: it is the tab registry (#1131).
 function newSession({ extraTeamsHosts = [] } = {}) {
-  return { page: null, mode: "fast", gen: -1, ownsPage: false, guard: null, teamsBlocked: [], extraTeamsHosts: [...extraTeamsHosts] };
+  return {
+    label: "stdio", // an HTTP session's is the start of its MCP session id
+    page: null, // the current tab, a Playwright page: opened, or selected and only borrowed
+    currentTargetId: null, // its CDP target id, which survives a reconnect
+    gen: -1,
+    mode: "fast",
+    notes: [], // tab-closed notes, delivered once at the start of the next result
+    currentClosedByRule: false, // a rule closed the current tab: the next page call returns only the note
+    opening: null,
+    inFlight: 0,
+    closing: new Set(), // closes of this session's tabs still under way
+    ended: false,
+    teamsBlocked: [],
+    extraTeamsHosts: [...extraTeamsHosts],
+  };
 }
 const sessionStore = new AsyncLocalStorage();
 const stdioSession = newSession();
@@ -370,10 +404,21 @@ function checkNetworkBufferCap(playwrightDir = dirname(createRequire(import.meta
 }
 
 // The server's start line (Jarvis #1130, #1129 decision 20): one line that
-// carries the cap state. #1131 adds the time limits to it.
-function startLine(serving, cdpEndpoint = CDP_ENDPOINT, playwrightDir) {
+// carries the cap state and every tab limit in effect (#1131).
+function startLine(serving, cdpEndpoint = CDP_ENDPOINT, playwrightDir, limits = LIMITS, stateDir = STATE_DIR) {
   const cap = checkNetworkBufferCap(playwrightDir).present ? "present" : "MISSING";
-  return `chrome-mcp: serving ${serving} (CDP ${cdpEndpoint}, buffer cap 1 MB: ${cap})`;
+  return `chrome-mcp: serving ${serving} (CDP ${cdpEndpoint}, buffer cap 1 MB: ${cap}, `
+    + `tab idle ${formatDuration(limits.tabIdleMs)}, blank idle ${formatDuration(limits.blankIdleMs)}, `
+    + `cap ${limits.tabsPerSession} tabs per session, disconnect after ${formatDuration(limits.disconnectAfterMs)}, `
+    + `state dir ${stateDir})`;
+}
+
+// "2 hours", "10 minutes", "90 seconds", "1500 ms": the largest whole unit.
+function formatDuration(ms) {
+  for (const [size, unit] of [[3600000, "hour"], [60000, "minute"], [1000, "second"]]) {
+    if (ms % size === 0) return `${ms / size} ${unit}${ms === size ? "" : "s"}`;
+  }
+  return `${ms} ms`;
 }
 
 // The refusal text when the block is on and the address is Teams, else null.
@@ -578,38 +623,55 @@ async function applyStealthPatches(page) {
 // Jarvis #922: sessions share one Chrome, so two can open a tab at the same
 // moment, and another session's page can open a popup. Tabs are opened one at
 // a time, and the new page is the one whose CDP target id createTarget
-// returned, never just the next page to appear.
+// returned, never just the next page to appear. Every tab the server closes
+// goes through the same queue (#1129 decision 15).
 let tabQueue = Promise.resolve();
-function openBackgroundTab() {
-  const opened = tabQueue.then(openBackgroundTabNow, openBackgroundTabNow);
-  tabQueue = opened.catch(() => {});
-  return opened;
+let queuedTasks = 0; // the server does not let go of Chrome while one runs
+function runInTabQueue(task) {
+  queuedTasks++;
+  const run = tabQueue.then(task, task).finally(() => { queuedTasks--; scheduleDisconnectCheck(); });
+  tabQueue = run.catch(() => {});
+  return run;
 }
 
+const pageTargetIds = new WeakMap(); // Playwright page -> CDP target id
 async function targetIdOf(page) {
-  const cdp = await defaultContext.newCDPSession(page);
-  try { return (await cdp.send("Target.getTargetInfo")).targetInfo.targetId; }
-  finally { await cdp.detach().catch(() => {}); }
+  if (pageTargetIds.has(page)) return pageTargetIds.get(page);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { targetId } = (await cdp.send("Target.getTargetInfo")).targetInfo;
+    pageTargetIds.set(page, targetId);
+    return targetId;
+  } finally { await cdp.detach().catch(() => {}); }
 }
 
-async function openBackgroundTabNow() {
-  const session = await browser.newBrowserCDPSession();
-  try {
-    const checked = new Set(defaultContext.pages());
-    const { targetId } = await session.send("Target.createTarget", { url: "about:blank", background: true });
-    const deadline = Date.now() + 10000;
-    while (Date.now() < deadline) {
-      for (const page of defaultContext.pages()) {
-        if (checked.has(page)) continue;
-        checked.add(page);
-        if ((await targetIdOf(page).catch(() => null)) === targetId) return page;
-      }
-      await sleep(25);
-    }
-    throw new Error("The new tab never appeared in Chrome");
-  } finally {
-    await session.detach().catch(() => {});
+// The Playwright page for a CDP target id, or null if Chrome has no such page.
+async function pageForTarget(targetId) {
+  for (const page of defaultContext?.pages() ?? []) {
+    if ((await targetIdOf(page).catch(() => null)) === targetId) return page;
   }
+  return null;
+}
+
+// Runs inside the tab queue. The tab joins the registry in the same step as
+// the createTarget reply, with no await in between (#1129 decision 2): a tab
+// never exists in Chrome as this server's without being in the registry.
+async function openBackgroundTabNow(owner) {
+  await connectBrowser();
+  const checked = new Set(defaultContext.pages());
+  const { targetId } = await browserCdp.send("Target.createTarget", { url: "about:blank", background: true });
+  ownTab(targetId, owner);
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    for (const page of defaultContext.pages()) {
+      if (checked.has(page)) continue;
+      checked.add(page);
+      if ((await targetIdOf(page).catch(() => null)) === targetId) return { page, targetId };
+    }
+    await sleep(25);
+  }
+  await closeTabNow(targetId, "it never appeared", ownedTabs.get(targetId)).catch(() => {});
+  throw new Error("The new tab never appeared in Chrome");
 }
 
 // #844: stealth-only domains (LinkedIn) keep coming to the front. A background
@@ -627,9 +689,11 @@ async function frontIfStealthDomain(page, url) {
 //   - Frames in their own process and workers of that tab get the same, and
 //     wait for it before they start.
 //   - Every new page in Chrome waits for this guard before it starts. A popup
-//     whose opener is a guarded tab is guarded the same way before its first
-//     request. Any other page is let go at once and the guard detaches: the
-//     person's own tabs are never blocked.
+//     whose opener is an owned tab joins the opener's owner in the tab
+//     registry and is guarded the same way before its first request. Any
+//     other page is let go at once and the guard detaches: the person's own
+//     tabs are never blocked.
+// Who owns a tab is read from the tab registry (Jarvis #1131), never kept here.
 // If the guard cannot start or guard a tab, the tool call fails. A session
 // never works in a tab that is not guarded.
 class TeamsGuard {
@@ -639,9 +703,10 @@ class TeamsGuard {
     this.nextId = 1;
     this.pending = new Map(); // message id -> { resolve, reject }
     this.sessions = new Map(); // CDP session id -> { targetId, owner }
-    this.owners = new Map(); // guarded page target id -> owning MCP session
     this.attaching = new Set(); // target ids protect() is attaching to right now
   }
+
+  isGuarding(targetId) { return [...this.sessions.values()].some((entry) => entry.targetId === targetId); }
 
   async start(endpoint) {
     if (typeof WebSocket !== "function") throw new Error("The Teams block needs Node 22 or later (global WebSocket).");
@@ -689,11 +754,7 @@ class TeamsGuard {
     }
     if (msg.method === "Target.attachedToTarget") this.onAttached(msg.params, msg.sessionId).catch(() => {});
     else if (msg.method === "Fetch.requestPaused") this.onPaused(msg.params, msg.sessionId);
-    else if (msg.method === "Target.detachedFromTarget") {
-      const entry = this.sessions.get(msg.params.sessionId);
-      this.sessions.delete(msg.params.sessionId);
-      if (entry && ![...this.sessions.values()].some((e) => e.targetId === entry.targetId)) this.owners.delete(entry.targetId);
-    }
+    else if (msg.method === "Target.detachedFromTarget") this.sessions.delete(msg.params.sessionId);
   }
 
   async onAttached({ sessionId, targetInfo, waitingForDebugger }, parentSessionId) {
@@ -701,21 +762,26 @@ class TeamsGuard {
     if (!parentSessionId && !waitingForDebugger && this.attaching.has(targetInfo.targetId)) return;
     const owner = parentSessionId
       ? this.sessions.get(parentSessionId)?.owner
-      : this.owners.get(targetInfo.openerId);
+      : ownedTabs.get(targetInfo.openerId)?.session;
     if (!owner) {
-      // Not a guarded tab or one of its popups: let it go, untouched.
+      // Not an owned tab or one of its popups: let it go, untouched.
       if (waitingForDebugger) await this.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => {});
       await this.send("Target.detachFromTarget", { sessionId }).catch(() => {});
       return;
     }
-    if (targetInfo.type === "page") this.owners.set(targetInfo.targetId, owner);
+    // A popup joins its opener's owner before it runs (#1129 decision 3).
+    if (targetInfo.type === "page") ownTab(targetInfo.targetId, owner);
     try {
       // A popup whose first page is Teams is closed once that load is failed.
       await this.guardSession(sessionId, targetInfo.targetId, owner, { popup: !parentSessionId });
     } catch (error) {
       // A page that cannot be guarded is closed before it starts. A worker
       // that does not take Fetch has its requests seen by its page instead.
-      if (targetInfo.type === "page" || targetInfo.type === "iframe") {
+      if (targetInfo.type === "page") {
+        closeForGuard(targetInfo.targetId, "it could not be guarded against Teams");
+        return;
+      }
+      if (targetInfo.type === "iframe") {
         await this.send("Target.closeTarget", { targetId: targetInfo.targetId }).catch(() => {});
         return;
       }
@@ -737,23 +803,20 @@ class TeamsGuard {
       owner?.teamsBlocked.push(request.url);
       const failed = this.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, sessionId).catch(() => {});
       if (entry?.popup && resourceType === "Document" && frameId === entry.targetId) {
-        failed.then(() => this.send("Target.closeTarget", { targetId: entry.targetId })).catch(() => {});
+        failed.then(() => closeForGuard(entry.targetId, "its first page was Teams"));
       }
     } else {
       this.send("Fetch.continueRequest", { requestId }, sessionId).catch(() => {});
     }
   }
 
-  // Guard a tab a session has just opened, before it loads anything.
+  // Guard an owned tab: one a session has just opened, before it loads
+  // anything, or every registry tab after the guard has started again.
   async protect(targetId, owner) {
-    this.owners.set(targetId, owner);
     this.attaching.add(targetId);
     try {
       const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
       await this.guardSession(sessionId, targetId, owner);
-    } catch (error) {
-      this.owners.delete(targetId);
-      throw error;
     } finally {
       this.attaching.delete(targetId);
     }
@@ -763,6 +826,9 @@ class TeamsGuard {
 let teamsGuard = null;
 let guardStarting = null;
 
+// A new guard (at first use, after a reconnect, or after its own socket went)
+// protects every tab in the registry, not only the current ones (#1129
+// decision 23). An owned tab it cannot guard is closed.
 async function ensureTeamsGuard() {
   if (teamsGuard?.alive && teamsGuard.gen === browserGen) return teamsGuard;
   guardStarting ??= (async () => {
@@ -772,70 +838,437 @@ async function ensureTeamsGuard() {
     guard.gen = browserGen;
     await guard.start(CDP_ENDPOINT);
     teamsGuard = guard;
+    for (const [targetId, entry] of ownedTabs) {
+      if (entry.closing || guard.isGuarding(targetId)) continue;
+      await guard.protect(targetId, entry.session).catch(() => { closeForGuard(targetId, "it could not be guarded against Teams"); });
+    }
   })().finally(() => { guardStarting = null; });
   await guardStarting;
   return teamsGuard;
 }
 
-// A tab the session opened is guarded before it is used, and again if the
-// guard had to reconnect. A tab that cannot be guarded is not used.
-async function guardOwnedTab(session, page) {
+// An owned tab is guarded before it is used, and again if the guard had to
+// start again. A tab that cannot be guarded is not used. A tab nobody owns
+// is never guarded.
+async function guardOwnedTab(targetId) {
   if (!teamsBlockOn) return; // off: no guard, no extra CDP connection (Jarvis #1147)
+  const entry = ownedTabs.get(targetId);
+  if (!entry) return;
   const guard = await ensureTeamsGuard();
-  if (session.guard === guard && session.guardedPage === page) return;
+  if (guard.isGuarding(targetId)) return;
   try {
-    await guard.protect(await targetIdOf(page), session);
+    await guard.protect(targetId, entry.session);
   } catch (error) {
     throw new Error(`Could not guard the tab against Microsoft Teams, so it is not used: ${error.message}`);
   }
-  session.guard = guard;
-  session.guardedPage = page;
 }
 
-async function openGuardedTab(session) {
-  const page = await openBackgroundTab();
-  try {
-    await guardOwnedTab(session, page);
-  } catch (error) {
-    await page.close().catch(() => {});
-    throw error;
-  }
-  return page;
+// After any reconnect, the guard comes back for every owned tab at once, not
+// at the next call that happens to use one.
+function guardEveryOwnedTab() {
+  if (!teamsBlockOn || ownedTabs.size === 0) return;
+  ensureTeamsGuard().catch((error) => log(`could not start the Teams guard again: ${error.message}`));
+}
+
+// A tab the guard must close goes through the tab queue like every other.
+function closeForGuard(targetId, why) {
+  if (ownedTabs.has(targetId)) return retireTab(targetId, { log: why });
+  return runInTabQueue(() => closeTabNow(targetId, why)).catch((error) => log(`could not close tab ${shortId(targetId)} (${why}): ${error.message}`));
 }
 
 async function connectBrowser() {
   if (browser?.isConnected()) return;
   connecting ??= (async () => {
-    browser = null; defaultContext = null;
+    browser = null; defaultContext = null; browserCdp = null;
     const connected = await chromium.connectOverCDP(CDP_ENDPOINT);
-    const contexts = connected.contexts();
-    if (contexts.length === 0) throw new Error("No browser contexts found. Is Chrome running?");
-    browser = connected; defaultContext = contexts[0]; browserGen++;
+    try {
+      const contexts = connected.contexts();
+      if (contexts.length === 0) throw new Error("No browser contexts found. Is Chrome running?");
+      // Chrome's own target events, on Playwright's connection: a popup of an
+      // owned tab joins its owner, the registry keeps each tab's address and
+      // title, and a tab leaves the registry when Chrome reports it gone.
+      const cdp = await connected.newBrowserCDPSession();
+      cdp.on("Target.targetCreated", ({ targetInfo }) => noteTarget(targetInfo));
+      cdp.on("Target.targetInfoChanged", ({ targetInfo }) => noteTarget(targetInfo));
+      cdp.on("Target.targetDestroyed", ({ targetId }) => releaseTab(targetId));
+      await cdp.send("Target.setDiscoverTargets", { discover: true });
+      const { targetInfos } = await cdp.send("Target.getTargets");
+      const present = new Set(targetInfos.map((t) => t.targetId));
+      for (const targetId of [...ownedTabs.keys()]) if (!present.has(targetId)) releaseTab(targetId); // gone while away
+      connected.on("disconnected", () => {
+        if (browser !== connected) return; // this server let go on purpose, and said so
+        browser = null; defaultContext = null; browserCdp = null;
+        log("disconnected from Chrome (the connection was lost)");
+      });
+      browser = connected; defaultContext = contexts[0]; browserCdp = cdp; browserGen++;
+    } catch (error) {
+      await connected.close().catch(() => {});
+      throw error;
+    }
+    log(`connected to Chrome (CDP ${CDP_ENDPOINT})`);
+    scheduleDisconnectCheck();
+    guardEveryOwnedTab();
   })().finally(() => { connecting = null; });
   await connecting;
 }
 
-async function ensureConnected() {
+// Chrome's report of a target: a popup whose opener is owned joins the same
+// owner (#1129 decision 3; Playwright holds a new page until it has attached,
+// so this runs before the popup's first request), and an owned tab's address
+// and title are kept for its note.
+function noteTarget(targetInfo) {
+  if (targetInfo.type !== "page") return;
+  const opener = targetInfo.openerId && ownedTabs.get(targetInfo.openerId);
+  if (opener && !ownedTabs.has(targetInfo.targetId)) ownTab(targetInfo.targetId, opener.session);
+  const entry = ownedTabs.get(targetInfo.targetId);
+  if (entry) { entry.url = targetInfo.url; entry.title = targetInfo.title; }
+}
+
+// The session's current tab after a reconnect is found again by its target
+// id. Nothing here opens a tab (#1129 decisions 4 and 23).
+async function ensureCurrentTab(s) {
   await connectBrowser();
-  // Each session gets a tab of its own, so sessions sharing the same Chrome
-  // never fight over the same page.
-  const s = S();
-  if (!s.page || s.gen !== browserGen || s.page.isClosed()) {
-    s.page = null;
-    s.page = await openGuardedTab(s);
+  if (s.currentTargetId && (s.gen !== browserGen || !s.page || s.page.isClosed())) {
+    s.page = await pageForTarget(s.currentTargetId);
     s.gen = browserGen;
-    s.ownsPage = true;
-  } else if (s.ownsPage) {
-    await guardOwnedTab(s, s.page); // a no-op unless the guard reconnected
+    if (!s.page) s.currentTargetId = null;
+  }
+  if (s.currentTargetId) await guardOwnedTab(s.currentTargetId);
+}
+
+// The only way a session gets a tab: chrome_navigate with no current tab, or
+// chrome_tabs new. The new tab is the session's own and becomes current.
+async function openOwnedTab(s) {
+  const { page, targetId } = await runInTabQueue(() => openBackgroundTabNow(s));
+  try {
+    await guardOwnedTab(targetId);
+  } catch (error) {
+    await retireTab(targetId, { log: "it could not be guarded against Teams" });
+    throw error;
+  }
+  s.page = page;
+  s.currentTargetId = targetId;
+  s.gen = browserGen;
+  s.currentClosedByRule = false;
+  return page;
+}
+
+// A dropped connection is rebuilt; a closed page costs only its own session
+// its tab, and the next call that needs one says so (no blank tab is opened).
+async function forceReconnect() {
+  if (!browser?.isConnected()) { browser = null; defaultContext = null; browserCdp = null; }
+  await connectBrowser();
+}
+
+// ============================================================
+// TAB OWNERSHIP (Jarvis #1131): every agent tab has an owner and a short life.
+// ============================================================
+// One registry, CDP target id -> owning session, is the only record of who owns
+// a tab. A tab joins it in the same step as the createTarget reply, and a popup
+// joins its opener's owner before its first request. A tab a session selected
+// but did not open, and any tab nobody opened through this server, is never in
+// it, and nothing here closes, navigates or reloads it.
+//   - A session's tabs close when it ends (an HTTP DELETE, the 24-hour sweep,
+//     stdin closing) and when the process stops (SIGTERM, SIGINT).
+//   - A tab with no call for CHROME_MCP_TAB_IDLE_MS closes, and the session's
+//     next result names the page it was on. A tab still on about:blank closes
+//     after CHROME_MCP_BLANK_IDLE_MS, with no note. Checked every minute.
+//   - A session owns at most 5 tabs. A sixth closes the one used least
+//     recently that is not current, with a note.
+//   - Each process lists its tabs in owned-<pid>.json, so after a crash the
+//     next server closes them.
+//   - With no owned tab for CHROME_MCP_DISCONNECT_AFTER_MS and no call
+//     running, the server lets go of Chrome. The next call reconnects.
+const ownedTabs = new Map(); // CDP target id -> { session, lastCall, url, title, closing }
+let callsInFlight = 0;
+
+const NO_TAB = "This session has no tab. Call chrome_navigate with a URL, or chrome_tabs new.";
+const NOTES_ONLY = Symbol("the call did not run: its result is the session's notes");
+
+function log(line) { console.error(`chrome-mcp: ${line}`); }
+function shortId(targetId) { return String(targetId).slice(0, 8); }
+
+// A log line names a page by its host only, never its path or query.
+function hostOf(url) {
+  if (!url || url === "about:blank") return "about:blank";
+  try {
+    const parsed = new URL(url);
+    return parsed.host || parsed.protocol;
+  } catch { return "an unreadable address"; }
+}
+
+function isBlank(url) { return !url || url === "about:blank"; }
+
+// A tab joins its owner's set. A session that has ended owns nothing: a popup
+// that arrives after it ends is closed at once.
+function ownTab(targetId, session, now = Date.now()) {
+  if (ownedTabs.has(targetId)) return;
+  ownedTabs.set(targetId, { session, lastCall: now, url: "", title: "", closing: null });
+  tabsChanged();
+  if (session.ended) retireTab(targetId, { log: "its session had ended" });
+  else enforceTabCap(session, targetId);
+}
+
+function releaseTab(targetId) {
+  if (ownedTabs.delete(targetId)) tabsChanged();
+}
+
+function tabsChanged() {
+  writeStateFile();
+  scheduleDisconnectCheck();
+}
+
+function ownedBy(session) {
+  return [...ownedTabs].filter(([, entry]) => entry.session === session).map(([targetId]) => targetId);
+}
+
+// Every call by any session sets the last-call time of its current tab
+// (#1129 decision 8).
+function touchTab(targetId, now = Date.now()) {
+  const entry = ownedTabs.get(targetId);
+  if (entry && !entry.closing) entry.lastCall = now;
+}
+
+// #1129 decision 14: at most 5 owned tabs per session, popups included.
+function enforceTabCap(session, arrivingId) {
+  const open = ownedBy(session).filter((targetId) => !ownedTabs.get(targetId).closing);
+  const over = open.length - LIMITS.tabsPerSession;
+  if (over <= 0) return;
+  const leastRecent = open
+    .filter((targetId) => targetId !== arrivingId && targetId !== session.currentTargetId)
+    .sort((a, b) => ownedTabs.get(a).lastCall - ownedTabs.get(b).lastCall);
+  for (const targetId of leastRecent.slice(0, over)) {
+    retireTab(targetId, {
+      log: `cap of ${LIMITS.tabsPerSession} tabs`,
+      note: `because this session holds at most ${LIMITS.tabsPerSession} tabs`,
+    });
   }
 }
 
-// A closed page costs this session its tab, never the others' connection:
-// the shared connection is dropped only when Chrome itself has gone.
-async function forceReconnect() {
-  S().page = null;
-  if (!browser?.isConnected()) { browser = null; defaultContext = null; }
-  await ensureConnected();
+// #1129 decision 11.
+function tabClosedNote(why, entry) {
+  return `Tab closed ${why}. It was on ${entry.url || "about:blank"} (${entry.title || "no title"}). `
+    + "To go back, call chrome_navigate with that URL.";
+}
+
+// A rule closes an owned tab: the owner's current tab is cleared at once, and
+// the close joins the tab queue. The note (if any) goes to the owner once the
+// tab is closed, with the address and title Chrome gave for it just before.
+// The tab leaves the registry when the close is done or Chrome reports it gone.
+function retireTab(targetId, reason) {
+  const entry = ownedTabs.get(targetId);
+  if (!entry) return Promise.resolve("gone");
+  if (entry.closing) return entry.closing;
+  const { session } = entry;
+  if (session.currentTargetId === targetId) {
+    session.page = null;
+    session.currentTargetId = null;
+    if (reason.note) session.currentClosedByRule = true;
+  }
+  const closing = runInTabQueue(() => closeTabNow(targetId, reason.log, entry))
+    .then((outcome) => {
+      if (reason.note && !entry.noted) {
+        session.notes.push(tabClosedNote(reason.note, entry));
+        entry.noted = true;
+      }
+      return outcome;
+    })
+    .catch((error) => {
+      log(`could not close tab ${shortId(targetId)} on ${hostOf(entry.url)} (${reason.log}): ${error.message}`);
+      entry.closing = null; // the next minute check tries again
+    })
+    .finally(() => session.closing.delete(closing));
+  entry.closing = closing;
+  session.closing.add(closing);
+  return closing;
+}
+
+// Runs inside the tab queue. Chrome with no page breaks every CDP connect
+// (chrome-stealth skill, "Signature 2"), so the last page is never closed: it
+// goes to about:blank and is released (#1129 decision 15).
+async function closeTabNow(targetId, why, entry) {
+  await connectBrowser();
+  const { targetInfos } = await browserCdp.send("Target.getTargets");
+  const target = targetInfos.find((t) => t.targetId === targetId);
+  if (!target) { releaseTab(targetId); return "gone"; }
+  // Chrome reports a new address as it happens, but not always a new title.
+  if (entry) { entry.url = target.url; entry.title = target.title; }
+  const host = hostOf(target.url);
+  const owner = entry ? `, session ${entry.session.label}` : "";
+  if (targetInfos.filter((t) => t.type === "page" && t.subtype !== "prerender").length <= 1) {
+    const page = await pageForTarget(targetId);
+    if (page) await page.goto("about:blank");
+    releaseTab(targetId);
+    log(`left tab ${shortId(targetId)} open on about:blank, the last page in Chrome; it was on ${host} (${why}${owner})`);
+    return "released";
+  }
+  await browserCdp.send("Target.closeTarget", { targetId });
+  releaseTab(targetId);
+  log(`closed tab ${shortId(targetId)} on ${host} (${why}${owner})`);
+  return "closed";
+}
+
+// #1129 decisions 9 and 10, run every minute. `now` is injectable for tests.
+function checkTabLimits(now = Date.now()) {
+  const closing = [];
+  for (const [targetId, entry] of ownedTabs) {
+    if (entry.closing) continue;
+    const { session } = entry;
+    if (session.ended) { closing.push(retireTab(targetId, { log: "its session had ended" })); continue; }
+    if (session.inFlight > 0 && session.currentTargetId === targetId) continue; // in use right now
+    const blank = isBlank(entry.url);
+    const limitMs = blank ? LIMITS.blankIdleMs : LIMITS.tabIdleMs;
+    if (now - entry.lastCall < limitMs) continue;
+    closing.push(retireTab(targetId, blank
+      ? { log: `blank, no call for ${formatDuration(limitMs)}` }
+      : { log: `no call for ${formatDuration(limitMs)}`, note: `after ${formatDuration(limitMs)} without a call` }));
+  }
+  return Promise.allSettled(closing);
+}
+
+// #1129 decision 7: a session's tabs close when it ends.
+async function endSession(session, why) {
+  if (!session || session.ended) return;
+  session.ended = true;
+  session.page = null;
+  session.currentTargetId = null;
+  session.notes.length = 0;
+  const targetIds = ownedBy(session);
+  const outcomes = await Promise.all(targetIds.map((targetId) => retireTab(targetId, { log: "session ended" })));
+  const closed = outcomes.filter((outcome) => outcome === "closed").length;
+  log(`session ${session.label} ended (${why}): closed ${closed} of its ${targetIds.length} tab(s)`);
+}
+
+// The result of a call starts with the session's notes, each delivered once
+// (#1129 decision 11). A call that did not run returns the notes alone.
+function withTabNotes(result, session) {
+  const notes = session.notes.splice(0);
+  session.currentClosedByRule = false;
+  if (notes.length === 0) return result.content.length > 0 ? result : { content: [{ type: "text", text: NO_TAB }] };
+  return { ...result, content: [{ type: "text", text: notes.join("\n\n") }, ...result.content] };
+}
+
+// ------------------------------------------------------------
+// The state file: what this process owns, for the next server after a crash
+// (#1129 decisions 16 and 17).
+// ------------------------------------------------------------
+function stateFilePath(pid = process.pid) { return joinPath(STATE_DIR, `owned-${pid}.json`); }
+
+function writeStateFile() {
+  const path = stateFilePath();
+  try {
+    if (ownedTabs.size === 0) { rmSync(path, { force: true }); return; }
+    mkdirSync(STATE_DIR, { recursive: true });
+    const listed = { pid: process.pid, cdpEndpoint: CDP_ENDPOINT, targets: [...ownedTabs.keys()] };
+    writeFileSync(`${path}.tmp`, `${JSON.stringify(listed)}\n`);
+    renameSync(`${path}.tmp`, path);
+  } catch (error) {
+    log(`could not write ${path}: ${error.message}`);
+  }
+}
+
+function processAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === "EPERM"; }
+}
+
+// Closes the tabs a dead server listed for this same Chrome, then deletes its
+// file. A live server's file, a file for another CDP endpoint and a file that
+// cannot be read are never touched.
+async function sweepDeadServers() {
+  let names;
+  try { names = readdirSync(STATE_DIR); } catch (error) { if (error.code === "ENOENT") return; throw error; }
+  for (const name of names) {
+    const match = /^owned-(\d+)\.json$/.exec(name);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    if (pid === process.pid || processAlive(pid)) continue;
+    const path = joinPath(STATE_DIR, name);
+    let listed;
+    try { listed = JSON.parse(readFileSync(path, "utf8")); } catch { continue; }
+    if (listed?.cdpEndpoint !== CDP_ENDPOINT) continue;
+    const targetIds = Array.isArray(listed.targets) ? listed.targets.filter((t) => typeof t === "string") : [];
+    for (const targetId of targetIds) await runInTabQueue(() => closeTabNow(targetId, `server ${pid} ended`));
+    rmSync(path, { force: true });
+  }
+}
+
+async function runMinuteCheck(now = Date.now()) {
+  const [limits, sweep] = await Promise.allSettled([checkTabLimits(now), sweepDeadServers()]);
+  if (sweep.status === "rejected") log(`could not sweep ${STATE_DIR}: ${sweep.reason.message}`);
+  return limits;
+}
+
+// ------------------------------------------------------------
+// Letting go of Chrome (#1129 decisions 21 and 22).
+// ------------------------------------------------------------
+let emptySince = null; // when the registry last became empty while connected
+let disconnectTimer = null;
+
+function scheduleDisconnectCheck(now = Date.now()) {
+  clearTimeout(disconnectTimer);
+  disconnectTimer = null;
+  if (!browser || ownedTabs.size > 0) { emptySince = null; return; }
+  emptySince ??= now;
+  if (callsInFlight > 0 || queuedTasks > 0) return; // checked again when the work ends
+  disconnectTimer = setTimeout(() => {
+    disconnectTimer = null;
+    disconnectIfIdle().catch((error) => log(`could not disconnect from Chrome: ${error.message}`));
+  }, Math.max(0, emptySince + LIMITS.disconnectAfterMs - now));
+  disconnectTimer.unref();
+}
+
+async function disconnectIfIdle(now = Date.now()) {
+  if (!browser || connecting || ownedTabs.size > 0 || callsInFlight > 0 || queuedTasks > 0) return false;
+  if (emptySince === null || now - emptySince < LIMITS.disconnectAfterMs) { scheduleDisconnectCheck(now); return false; }
+  await disconnectFromChrome(`no owned tab for ${formatDuration(LIMITS.disconnectAfterMs)}`);
+  return true;
+}
+
+// Only the sockets: browser.close() on a CDP connection closes Playwright's
+// socket and nothing in Chrome (playwright-core 1.58.2, chromium.js doClose).
+// Never context.close() (it dismisses beforeunload dialogs on every tab) and
+// never CDP Browser.close.
+async function disconnectFromChrome(why) {
+  const connected = browser;
+  browser = null; defaultContext = null; browserCdp = null; emptySince = null;
+  clearTimeout(disconnectTimer);
+  disconnectTimer = null;
+  teamsGuard?.close();
+  teamsGuard = null;
+  await connected?.close().catch(() => {});
+  log(`disconnected from Chrome (${why})`);
+}
+
+// ------------------------------------------------------------
+// The process: the minute check, the sweep at start, and a clean stop.
+// ------------------------------------------------------------
+let stopping = false;
+
+// #1129 decision 17: on SIGTERM, SIGINT or stdin end, every owned tab closes
+// within 5 seconds, the state file goes, and the process exits. A tab still
+// open after 5 seconds stays listed, so the next server closes it.
+async function shutdown(why) {
+  if (stopping) return;
+  stopping = true;
+  const targetIds = [...ownedTabs.keys()];
+  const closing = Promise.all(targetIds.map((targetId) => retireTab(targetId, { log: `server stopping, ${why}` })));
+  const outcomes = await Promise.race([closing, sleep(SHUTDOWN_BUDGET_MS).then(() => [])]);
+  writeStateFile();
+  const closed = outcomes.filter((outcome) => outcome === "closed").length;
+  const left = ownedTabs.size > 0 ? `; ${ownedTabs.size} still listed in ${stateFilePath()}` : "";
+  const exit = () => process.exit(0);
+  setTimeout(exit, 1000).unref();
+  process.stderr.write(`chrome-mcp: stopping (${why}): closed ${closed} of ${targetIds.length} tab(s)${left}\n`, exit);
+}
+
+let lifecycleStarted = false;
+function startTabLifecycle({ stdin = false } = {}) {
+  if (lifecycleStarted) return;
+  lifecycleStarted = true;
+  setInterval(() => { runMinuteCheck(); }, MINUTE_CHECK_MS).unref();
+  sweepDeadServers().catch((error) => log(`could not sweep ${STATE_DIR}: ${error.message}`));
+  for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => shutdown(signal));
+  if (stdin) for (const event of ["end", "close"]) process.stdin.once(event, () => shutdown("stdin closed"));
 }
 
 // ============================================================
@@ -930,8 +1363,18 @@ const tools = [
 // TOOL HANDLERS
 // ============================================================
 
+// Tools that act on the current tab. With no current tab they open nothing and
+// say how to get one (#1129 decision 5). chrome_wait needs a tab only for a
+// selector.
+const PAGE_TOOLS = new Set(["chrome_snapshot", "chrome_screenshot", "chrome_click", "chrome_type", "chrome_evaluate", "chrome_scroll", "chrome_page_info"]);
+function actsOnPage(name, args) { return PAGE_TOOLS.has(name) || (name === "chrome_wait" && !!args.selector); }
+
 async function handleTool(name, args) {
-  await ensureConnected();
+  const s = S();
+  // Only a session with a current tab, chrome_navigate and chrome_tabs need
+  // Chrome at all. None of this opens a tab (#1129 decision 4).
+  if (s.currentTargetId || name === "chrome_navigate" || name === "chrome_tabs") await ensureCurrentTab(s);
+  if (actsOnPage(name, args) && !s.page) return s.currentClosedByRule ? NOTES_ONLY : NO_TAB;
 
   // LAYER 3: Check stealth enforcement on EVERY tool call
   enforceStealthIfNeeded();
@@ -946,14 +1389,20 @@ async function handleTool(name, args) {
       const oldMode = S().mode;
       S().mode = args.mode;
       let msg = `Mode: ${oldMode} -> ${S().mode}`;
-      if (S().mode === "stealth") { await applyStealthPatches(S().page); msg += "\nStealth patches applied."; }
+      if (S().mode === "stealth") {
+        if (S().page) { await applyStealthPatches(S().page); msg += "\nStealth patches applied."; }
+        else msg += "\nStealth patches go on when this session has a tab.";
+      }
       return msg;
     }
     case "chrome_navigate": {
+      if (typeof args.url !== "string" || !args.url.trim()) throw new Error('chrome_navigate requires the "url" parameter.');
       const teamsNavigate = teamsRefused(args.url, S());
       if (teamsNavigate) return teamsNavigate;
       const domainCheck = checkDomain(args.url);
       if (domainCheck.blocked) return `BLOCKED: Navigation to ${domainCheck.domain} not allowed.`;
+      // With no current tab, this opens the session's own and goes straight to the URL.
+      if (!s.page) await (s.opening ??= openOwnedTab(s).finally(() => { s.opening = null; }));
       // Auto-enforce stealth on stealth-only domains, auto-restore fast when leaving
       if (isForcedStealth(args.url) && S().mode !== "stealth") {
         S().mode = "stealth";
@@ -1036,8 +1485,12 @@ async function handleTool(name, args) {
             // never blocked or touched.
             const teamsSelect = teamsRefused(pages[args.index].url(), S());
             if (teamsSelect) return teamsSelect;
+            // Selecting never moves ownership (#1129 decision 6): a tab another
+            // session or nobody opened is only borrowed, and no rule closes it.
             S().page = pages[args.index];
-            S().ownsPage = false; // selected, not opened: never closed with the session
+            S().currentTargetId = await targetIdOf(S().page);
+            S().gen = browserGen;
+            S().currentClosedByRule = false;
             // #844: no bringToFront here, it steals focus. LinkedIn only.
             await frontIfStealthDomain(S().page, S().page.url());
             // LAYER 5: Enforce stealth when switching to a LinkedIn tab
@@ -1052,11 +1505,10 @@ async function handleTool(name, args) {
           const teamsNewTab = args.url && teamsRefused(args.url, S());
           if (teamsNewTab) return teamsNewTab;
           if (args.url) { const dc = checkDomain(args.url); if (dc.blocked) return `BLOCKED: ${dc.domain}`; }
-          const newPage = await openGuardedTab(S());
-          // The session owns the tab from the start, so a load that fails (a
-          // redirect to Teams, say) still leaves it in the session's hands.
-          S().page = newPage;
-          S().ownsPage = true;
+          // Exactly the tab asked for, never a blank one first. The session owns
+          // it from the start, so a load that fails (a redirect to Teams, say)
+          // still leaves it in the session's hands.
+          const newPage = await openOwnedTab(S());
           if (args.url) {
             // LAYER 5b: Enforce stealth before navigating new tab to LinkedIn
             if (isForcedStealth(args.url)) S().mode = "stealth";
@@ -1074,11 +1526,12 @@ async function handleTool(name, args) {
         case "close": {
           if (pages.length <= 1) return "Cannot close last tab";
           const idx = args.index !== undefined ? args.index : pages.indexOf(S().page);
-          // Closing this session's own tab leaves it with none: the next call
-          // opens a fresh one, rather than adopting another session's tab.
-          const closingOwn = pages[idx] === S().page;
-          await pages[idx].close();
-          if (closingOwn) S().page = null;
+          if (!(idx >= 0 && idx < pages.length)) return "Invalid tab index";
+          // Closing this session's current tab leaves it with none, never with
+          // another session's tab: chrome_navigate or chrome_tabs new opens one.
+          const targetId = await targetIdOf(pages[idx]);
+          await runInTabQueue(() => closeTabNow(targetId, `chrome_tabs close by session ${S().label}`, ownedTabs.get(targetId)));
+          if (targetId === S().currentTargetId) { S().page = null; S().currentTargetId = null; }
           return `Closed tab ${idx}`;
         }
       }
@@ -1100,7 +1553,7 @@ async function handleTool(name, args) {
     }
     case "chrome_wait": {
       if (args.selector) { await S().page.waitForSelector(args.selector, { timeout: args.timeout || 5000 }); return `Found: ${args.selector}`; }
-      await S().page.waitForTimeout(args.timeout || 5000);
+      await sleep(args.timeout || 5000); // a wait for time alone needs no tab
       return `Waited ${args.timeout || 5000}ms`;
     }
     case "chrome_scroll": {
@@ -1148,6 +1601,7 @@ function createMcpServer(session) {
   server.setRequestHandler(CallToolRequestSchema, (request) => sessionStore.run(session, async () => {
     const { name, arguments: args } = request.params;
     const formatResult = (result) => {
+      if (result === NOTES_ONLY) return { content: [] }; // withTabNotes fills it
       if (result && typeof result === "object" && result._multiContent) return { content: result._multiContent };
       if (result && typeof result === "object" && result.type === "image") return { content: [{ type: "image", data: result.data, mimeType: result.mimeType }] };
       return { content: [{ type: "text", text: String(result) }] };
@@ -1164,7 +1618,22 @@ function createMcpServer(session) {
         return { content: [{ type: "text", text: `Error: ${msg}` }], isError: true };
       }
     };
-    return withTeamsBlocks(await run(), session);
+    session.inFlight++;
+    callsInFlight++;
+    touchTab(session.currentTargetId);
+    try {
+      await Promise.all([...session.closing]); // a close under way leaves its note first
+      const result = withTeamsBlocks(await run(), session);
+      // A tab this call made the server close (the cap) is gone before the
+      // result, which names it (#1129 tech lead ruling 2.6).
+      await Promise.all([...session.closing]);
+      return withTabNotes(result, session);
+    } finally {
+      touchTab(session.currentTargetId);
+      session.inFlight--;
+      callsInFlight--;
+      scheduleDisconnectCheck();
+    }
   }));
 
   return server;
@@ -1247,9 +1716,9 @@ function createHttpApp(port, sessions = new Map(), options = {}) {
       const session = newSession(options);
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
-        onsessioninitialized: (id) => { sessions.set(id, { transport, session, lastSeen: Date.now() }); },
+        onsessioninitialized: (id) => { session.label = id.slice(0, 8); sessions.set(id, { transport, session, lastSeen: Date.now() }); },
       });
-      transport.onclose = () => { if (transport.sessionId) sessions.delete(transport.sessionId); closeSessionTab(session); };
+      transport.onclose = () => { if (transport.sessionId) sessions.delete(transport.sessionId); endSession(session, "DELETE from the client"); };
       await createMcpServer(session).connect(transport);
       await transport.handleRequest(req, res, body);
     } catch (error) {
@@ -1258,19 +1727,13 @@ function createHttpApp(port, sessions = new Map(), options = {}) {
   };
 }
 
-// A session's tab goes with it, so tabs do not pile up in Chrome as sessions
-// come and go. A tab the session selected rather than opened is not closed.
-function closeSessionTab(session) {
-  const page = session.page;
-  session.page = null;
-  if (page && session.ownsPage && !page.isClosed()) page.close().catch(() => {});
-}
-
+// A session silent for a day ends, and its tabs close with it (#1131). Most
+// Claude sessions never send a DELETE, so for them the tab limits come first.
 function sweepIdleSessions(sessions, now = Date.now()) {
   for (const [id, entry] of sessions) {
     if (now - entry.lastSeen > SESSION_IDLE_MS) {
       sessions.delete(id);
-      closeSessionTab(entry.session ?? {});
+      endSession(entry.session, "no request for 24 hours");
       entry.transport.close().catch(() => {});
     }
   }
@@ -1282,7 +1745,16 @@ async function serveHttp(port, options = {}) {
   setInterval(() => sweepIdleSessions(sessions), 10 * 60 * 1000).unref();
   await new Promise((resolve, reject) => { http.once("error", reject); http.listen(port, HTTP_HOST, resolve); });
   console.error(startLine(`every session on http://${HTTP_HOST}:${port}/mcp`));
+  startTabLifecycle();
   return http;
+}
+
+// One session over stdio. Its stdin closing ends it: its tabs close and the
+// process exits (#1129 decision 17).
+async function serveStdio(session = stdioSession) {
+  console.error(startLine("over stdio"));
+  startTabLifecycle({ stdin: true });
+  await createMcpServer(session).connect(new StdioServerTransport());
 }
 
 // ============================================================
@@ -1322,8 +1794,6 @@ export {
   STEALTH_ONLY_DOMAINS,
   WRITE_EXPRESSION_PATTERNS,
   newSession,
-  ensureConnected,
-  forceReconnect,
   sessionStore,
   createMcpServer,
   createHttpApp,
@@ -1331,8 +1801,23 @@ export {
   parseHttpPort,
   sweepIdleSessions,
   serveHttp,
+  serveStdio,
   S,
+  LIMITS,
+  NO_TAB,
+  formatDuration,
+  tabRegistry,
+  checkTabLimits,
+  runMinuteCheck,
+  endSession,
+  stateFilePath,
+  disconnectFromChrome,
 };
+
+// A copy of the tab registry, for tests: target id -> { session, lastCall, url, title }.
+function tabRegistry() {
+  return new Map([...ownedTabs].map(([targetId, { session, lastCall, url, title }]) => [targetId, { session, lastCall, url, title }]));
+}
 
 // ============================================================
 // START SERVER (skip when imported for testing)
@@ -1374,9 +1859,6 @@ const isMainModule = isEntryPoint(import.meta.url, process.argv[1]);
 if (isMainModule) {
   const port = parseHttpPort(process.argv.slice(2));
   configureTeamsBlock();
-  if (port === null) {
-    console.error(startLine("over stdio"));
-    await createMcpServer(stdioSession).connect(new StdioServerTransport());
-  }
+  if (port === null) await serveStdio();
   else await serveHttp(port);
 }

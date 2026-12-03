@@ -14,6 +14,10 @@ import { fileURLToPath } from "node:url";
 import { checkNetworkBufferCap, startLine } from "../index.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+// Every server this file starts lists its tabs in a temporary folder, never
+// the real one (Jarvis #1131).
+process.env.CHROME_MCP_STATE_DIR = mkdtempSync(join(tmpdir(), "chrome-mcp-cap-state-"));
+process.once("exit", () => rmSync(process.env.CHROME_MCP_STATE_DIR, { recursive: true, force: true }));
 const ENTRY = join(ROOT, "index.js");
 const read = (...parts) => readFileSync(join(ROOT, ...parts), "utf8");
 const json = (...parts) => JSON.parse(read(...parts));
@@ -165,20 +169,25 @@ function startLines(args) {
   });
 }
 
+// #1131 extends the same line with the tab limits in effect (the defaults here)
+// and the state folder.
+const LIMITS_FIELDS = "tab idle 2 hours, blank idle 10 minutes, cap 5 tabs per session, disconnect after 5 minutes, "
+  + `state dir ${process.env.CHROME_MCP_STATE_DIR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+
 describe("the start line says whether the cap is present", () => {
   test("http: the serving line carries the cap state", async () => {
     const port = 33000 + Math.floor(Math.random() * 1000);
     const lines = await startLines(["--http", String(port)]);
     assert.equal(lines.filter((l) => l.includes("buffer cap")).length, 1);
     assert.match(lines.find((l) => l.includes("buffer cap")),
-      new RegExp(`^chrome-mcp: serving every session on http://127\\.0\\.0\\.1:${port}/mcp \\(CDP http://127\\.0\\.0\\.1:9, buffer cap 1 MB: present\\)$`));
+      new RegExp(`^chrome-mcp: serving every session on http://127\\.0\\.0\\.1:${port}/mcp \\(CDP http://127\\.0\\.0\\.1:9, buffer cap 1 MB: present, ${LIMITS_FIELDS}\\)$`));
   });
 
   test("stdio: a serving line carries the cap state", async () => {
     const lines = await startLines([]);
     assert.equal(lines.filter((l) => l.includes("buffer cap")).length, 1);
     assert.match(lines.find((l) => l.includes("buffer cap")),
-      /^chrome-mcp: serving over stdio \(CDP http:\/\/127\.0\.0\.1:9, buffer cap 1 MB: present\)$/);
+      new RegExp(`^chrome-mcp: serving over stdio \\(CDP http://127\\.0\\.0\\.1:9, buffer cap 1 MB: present, ${LIMITS_FIELDS}\\)$`));
   });
 
   test("the field comes from the check: MISSING exactly when the check says not present", () => {
@@ -186,11 +195,11 @@ describe("the start line says whether the cap is present", () => {
       const dir = fakeLibrary(options);
       try {
         const expected = checkNetworkBufferCap(dir).present ? "present" : "MISSING";
-        assert.match(startLine("over stdio", "http://127.0.0.1:9", dir), new RegExp(`buffer cap 1 MB: ${expected}\\)$`));
+        assert.match(startLine("over stdio", "http://127.0.0.1:9", dir), new RegExp(`buffer cap 1 MB: ${expected}, tab idle `));
       } finally { rmSync(dir, { recursive: true, force: true }); }
     }
     const missing = fakeLibrary({ version: "1.58.1" });
-    try { assert.match(startLine("over stdio", "http://127.0.0.1:9", missing), /buffer cap 1 MB: MISSING\)$/); }
+    try { assert.match(startLine("over stdio", "http://127.0.0.1:9", missing), /buffer cap 1 MB: MISSING, tab idle /); }
     finally { rmSync(missing, { recursive: true, force: true }); }
   });
 
