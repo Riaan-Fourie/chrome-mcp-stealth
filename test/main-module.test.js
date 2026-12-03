@@ -27,6 +27,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { isEntryPoint } from "../index.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+// The launchers below point the server at port 9222. Each server lists its
+// tabs in a temporary folder, never the real one, so the sweep it runs at start
+// finds nothing there (Jarvis #1131).
+process.env.CHROME_MCP_STATE_DIR = mkdtempSync(path.join(tmpdir(), "chrome-mcp-main-state-"));
+after(() => rmSync(process.env.CHROME_MCP_STATE_DIR, { recursive: true, force: true }));
 const REPO = path.dirname(HERE);
 const INDEX = path.join(REPO, "index.js");
 

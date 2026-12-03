@@ -6,9 +6,17 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { requestAllowed, parseHttpPort, sweepIdleSessions } from "../index.js";
 
 const ENTRY = fileURLToPath(new URL("../index.js", import.meta.url));
+
+// Every server this file starts lists its tabs in a temporary folder, never
+// the real one (Jarvis #1131).
+process.env.CHROME_MCP_STATE_DIR = mkdtempSync(join(tmpdir(), "chrome-mcp-http-state-"));
+process.once("exit", () => rmSync(process.env.CHROME_MCP_STATE_DIR, { recursive: true, force: true }));
 
 const CDP = process.env.CDP_ENDPOINT || "http://127.0.0.1:9222";
 

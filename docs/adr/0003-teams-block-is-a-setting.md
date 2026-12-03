@@ -1,7 +1,9 @@
 # 0003 - The Teams block is a setting, off unless a settings file says on
 
 **Status:** accepted (Jarvis #1147). Partly supersedes [ADR 0002](0002-never-open-teams.md), which said no
-switch turns the block off.
+switch turns the block off. Since [ADR 0005](0005-every-agent-tab-has-an-owner-and-a-short-life.md), index.js
+reads four more variables (the tab limits and the state folder), so the test below allows exactly those five;
+none of them touches the Teams state.
 
 ## Context
 

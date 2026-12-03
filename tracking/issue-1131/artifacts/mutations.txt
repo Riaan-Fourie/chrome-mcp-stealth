@@ -1,0 +1,51 @@
+Mutation runs (Jarvis #1131): each change below is applied to index.js alone, test/tab-owners.test.js is run,
+and index.js is restored. Command: CDP_ENDPOINT=http://127.0.0.1:9 node --test --test-concurrency=1 test/tab-owners.test.js
+
+## 1. popups no longer join through Chrome's target events (block off path removed) (expected to fail: criterion 2)
+  ✔ criterion 1: two chrome_tabs new calls put both tabs in the session's set (115.466333ms)
+  ✖ criterion 2: a popup, and a popup of that popup, join the owner before their first request (Teams block off) (97.799709ms)
+  ✔ criterion 2: a popup, and a popup of that popup, join the owner before their first request (Teams block on) (192.05725ms)
+  ✔ criteria 3 and 4: a tab the session only selected, and its popup, are in no set and outlive every rule (397.642959ms)
+  ✔ criteria 12 to 15: a blank tab closes at its limit with no note; a page closes at its own, with a note (102.735083ms)
+  ✔ criterion 17: a sixth tab, by chrome_tabs new or as a popup, closes the least recently used tab that is not current (366.27125ms)
+  ✔ criteria 20 and 21: the minute check closes a dead server's listed tabs; a live server's file and another endpoint's are untouched (97.597708ms)
+  ✔ criteria 24 and 25: after the connection is rebuilt, the tabs stay the session's, the current one is found by id, and the guard protects every one (Teams block on) (5619.388ms)
+  ✔ criterion 27: the tab nobody opened through the server was never closed, moved or reloaded (1.141958ms)
+  ✔ criterion 18: the last page in Chrome goes to about:blank and is released, not closed (72.566416ms)
+  ✔ criterion 26: no log line holds a path or a query (0.184209ms)
+ℹ pass 10
+ℹ fail 1
+✖ criterion 2: a popup, and a popup of that popup, join the owner before their first request (Teams block off) (97.799709ms)
+
+## 2. a new Teams guard protects only the tab a call uses, not every registry tab (expected to fail: criteria 24 and 25)
+  ✔ criterion 1: two chrome_tabs new calls put both tabs in the session's set (114.739875ms)
+  ✔ criterion 2: a popup, and a popup of that popup, join the owner before their first request (Teams block off) (277.626375ms)
+  ✔ criterion 2: a popup, and a popup of that popup, join the owner before their first request (Teams block on) (176.19175ms)
+  ✔ criteria 3 and 4: a tab the session only selected, and its popup, are in no set and outlive every rule (353.357791ms)
+  ✔ criteria 12 to 15: a blank tab closes at its limit with no note; a page closes at its own, with a note (103.68375ms)
+  ✔ criterion 17: a sixth tab, by chrome_tabs new or as a popup, closes the least recently used tab that is not current (370.1405ms)
+  ✔ criteria 20 and 21: the minute check closes a dead server's listed tabs; a live server's file and another endpoint's are untouched (97.568208ms)
+  ✖ criteria 24 and 25: after the connection is rebuilt, the tabs stay the session's, the current one is found by id, and the guard protects every one (Teams block on) (5198.483417ms)
+  ✔ criterion 27: the tab nobody opened through the server was never closed, moved or reloaded (3.289625ms)
+  ✔ criterion 18: the last page in Chrome goes to about:blank and is released, not closed (74.943125ms)
+  ✔ criterion 26: no log line holds a path or a query (0.166333ms)
+ℹ pass 10
+ℹ fail 1
+✖ criteria 24 and 25: after the connection is rebuilt, the tabs stay the session's, the current one is found by id, and the guard protects every one (Teams block on) (5198.483417ms)
+
+## 3. the last page in Chrome is closed like any other (expected to fail: criterion 18)
+  ✔ criterion 1: two chrome_tabs new calls put both tabs in the session's set (110.586334ms)
+  ✔ criterion 2: a popup, and a popup of that popup, join the owner before their first request (Teams block off) (174.795375ms)
+  ✔ criterion 2: a popup, and a popup of that popup, join the owner before their first request (Teams block on) (273.588291ms)
+  ✔ criteria 3 and 4: a tab the session only selected, and its popup, are in no set and outlive every rule (372.126625ms)
+  ✔ criteria 12 to 15: a blank tab closes at its limit with no note; a page closes at its own, with a note (104.603167ms)
+  ✔ criterion 17: a sixth tab, by chrome_tabs new or as a popup, closes the least recently used tab that is not current (371.114417ms)
+  ✔ criteria 20 and 21: the minute check closes a dead server's listed tabs; a live server's file and another endpoint's are untouched (97.267041ms)
+  ✔ criteria 24 and 25: after the connection is rebuilt, the tabs stay the session's, the current one is found by id, and the guard protects every one (Teams block on) (5627.088125ms)
+  ✔ criterion 27: the tab nobody opened through the server was never closed, moved or reloaded (0.953875ms)
+  ✖ criterion 18: the last page in Chrome goes to about:blank and is released, not closed (68.889167ms)
+  ✔ criterion 26: no log line holds a path or a query (0.544208ms)
+ℹ pass 10
+ℹ fail 1
+✖ criterion 18: the last page in Chrome goes to about:blank and is released, not closed (68.889167ms)
+

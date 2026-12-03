@@ -92,6 +92,36 @@ tab and its own mode. Loopback only; requests from web pages are refused. See
 { "chrome-stealth": { "type": "http", "url": "http://127.0.0.1:3140/mcp" } }
 ```
 
+## Agent tabs: an owner and a short life
+
+Every tab a session opens is that session's own, and so is every popup from one of its tabs. A session gets a
+tab only from `chrome_navigate` (when it has none) or `chrome_tabs new`; connecting, listing tools,
+`chrome_tabs list`, `select` and `close`, and `chrome_set_mode` open no tab. A tab the session only selected is
+never its own, and nothing below closes it.
+
+- A session's tabs close when it ends: an HTTP DELETE, 24 hours with no request, or stdin closing in stdio mode.
+- A tab on a page closes after 2 hours with no call, a tab still on `about:blank` after 10 minutes. The
+  session's next result starts with a note naming the page's address and title; `chrome_navigate` there opens it
+  again. If it was the current tab, the next call that acts on the page returns only the note.
+- A session keeps at most 5 tabs. Opening a sixth closes the one used least recently that is not current, and
+  that call's result names it.
+- The last page in Chrome is never closed: it goes to `about:blank` instead.
+- On SIGTERM, SIGINT or stdin end the server closes its tabs (within 5 seconds) and exits. Each process lists
+  its tabs in `owned-<pid>.json` in the state folder, so after a crash the next server closes them.
+- With no owned tab for 5 minutes the server lets go of Chrome; the next call reconnects.
+
+| Variable | Default | What it sets |
+|------|------|------|
+| `CHROME_MCP_TAB_IDLE_MS` | `7200000` (2 hours) | a page with no call closes after this |
+| `CHROME_MCP_BLANK_IDLE_MS` | `600000` (10 minutes) | a blank tab with no call closes after this |
+| `CHROME_MCP_DISCONNECT_AFTER_MS` | `300000` (5 minutes) | with no owned tab this long, disconnect |
+| `CHROME_MCP_STATE_DIR` | `~/.local/state/chrome-mcp` | where `owned-<pid>.json` lives |
+
+The start line shows them all, for example `chrome-mcp: serving ... buffer cap 1 MB: present, tab idle 2 hours,
+blank idle 10 minutes, cap 5 tabs per session, disconnect after 5 minutes, state dir ...)`. The log has one line
+for each connect, disconnect, closed tab (reason and host only) and session end. See
+[ADR 0005](docs/adr/0005-every-agent-tab-has-an-owner-and-a-short-life.md).
+
 ## Microsoft Teams block
 
 The block is off unless a settings file switches it on. To switch it on, create
