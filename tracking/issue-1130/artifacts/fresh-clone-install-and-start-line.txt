@@ -1,0 +1,42 @@
+$ git clone <branch> ; npm ci   (a fresh clone, no node_modules)
+
+> chrome-mcp@2.2.0 postinstall
+> patch-package --error-on-fail
+
+patch-package 8.0.1
+Applying patches...
+playwright-core@1.58.2 ✔
+
+added 129 packages, and audited 130 packages in 3s
+
+41 packages are looking for funding
+  run `npm fund` for details
+npm ci exit=0
+
+$ grep maxTotalBufferSize node_modules/playwright-core/lib/server/chromium/crNetworkManager.js
+81:      session.send("Network.enable", { maxTotalBufferSize: 1048576, maxResourceBufferSize: 1048576 }),
+
+$ node --test test/network-buffer-cap.test.js   (fresh clone)
+ℹ tests 17
+ℹ pass 17
+ℹ fail 0
+ℹ skipped 0
+
+$ start lines
+chrome-mcp: Teams block off (no settings file)
+chrome-mcp: serving every session on http://127.0.0.1:33777/mcp (CDP http://127.0.0.1:9, buffer cap 1 MB: present)
+chrome-mcp: Teams block off (no settings file)
+chrome-mcp: serving over stdio (CDP http://127.0.0.1:9, buffer cap 1 MB: present)
+
+$ patch removed in the fresh clone (patch-package --reverse), start line and static test
+playwright-core@1.58.2 ✔
+chrome-mcp: Teams block off (no settings file)
+chrome-mcp: serving over stdio (CDP http://127.0.0.1:9, buffer cap 1 MB: MISSING)
+  ✖ is the pinned version, and its Network.enable send carries both 1 MB limits (4.23ms)
+  ✖ the library's own file sends both limits (read directly, not through the check) (0.613042ms)
+✖ the installed playwright-core (5.569625ms)
+  ✖ http: the serving line carries the cap state (337.1505ms)
+  ✖ stdio: a serving line carries the cap state (291.946542ms)
+✖ the start line says whether the cap is present (633.221083ms)
+ℹ tests 17
+ℹ pass 13
