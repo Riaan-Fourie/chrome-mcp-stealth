@@ -9,8 +9,9 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createServer, request as httpRequest } from "node:http";
+import { connect as tcpConnect } from "node:net";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -231,21 +232,25 @@ async function startBrowser() {
   }
 }
 
-async function connectStdio(endpoint) {
+// `settings` is the path of the settings file the test wrote (see
+// writeSettings). Without one the server has no settings file: the block is off.
+const settingsArgs = (settings) => (settings ? ["--settings", settings] : []);
+
+async function connectStdio(endpoint, settings) {
   const client = new Client({ name: "teams-test", version: "0" });
   await client.connect(new StdioClientTransport({
-    command: process.execPath, args: [FIXTURE, "--stdio"],
+    command: process.execPath, args: [FIXTURE, "--stdio", ...settingsArgs(settings)],
     env: { ...process.env, CDP_ENDPOINT: endpoint }, stderr: "ignore",
   }));
   return { client, stop: () => client.close().catch(() => {}) };
 }
 
-async function connectHttp(endpoint) {
+async function connectHttp(endpoint, settings, headers = {}) {
   const port = 32000 + Math.floor(Math.random() * 1000);
-  const child = spawn(process.execPath, [FIXTURE, "--http", String(port)],
+  const child = spawn(process.execPath, [FIXTURE, "--http", String(port), ...settingsArgs(settings)],
     { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, CDP_ENDPOINT: endpoint } });
   const client = new Client({ name: "teams-test", version: "0" });
-  const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`));
+  const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), { requestInit: { headers } });
   const stop = async () => {
     try {
       await transport.terminateSession().catch(() => {});
@@ -270,13 +275,23 @@ async function connectHttp(endpoint) {
 
 // A whole-suite limit, so a stuck browser call fails the run instead of hanging it.
 describe("the Teams block, against a throwaway headless browser", { skip: BROWSER ? false : "no headless browser installed", timeout: 180000 }, () => {
-  let site, browser;
-  before(async () => { site = await startSite(); browser = await startBrowser(); }, { timeout: 60000 });
+  let site, browser, settingsDir, settingsOn;
+  before(async () => {
+    site = await startSite(); browser = await startBrowser();
+    settingsDir = mkdtempSync(join(tmpdir(), "chrome-mcp-teams-settings-"));
+    settingsOn = writeSettings(settingsDir, "on.json", { teams_block: "on" });
+  }, { timeout: 60000 });
   after(async () => {
-    try { await browser?.stop(); } finally { closeSite(site); }
+    try { await browser?.stop(); } finally { closeSite(site); removeQuietly(settingsDir); }
   });
 
-  for (const [mode, connect] of [["stdio", connectStdio], ["http", connectHttp]]) {
+  // The block is on only because the test wrote a settings file that says so.
+  // The http server is also sent headers that try to switch it off.
+  const offHeaders = { "x-teams-block": "off", "teams-block": "off", "x-teams-block-off": "1" };
+  for (const [mode, connect] of [
+    ["stdio", (endpoint) => connectStdio(endpoint, settingsOn)],
+    ["http", (endpoint) => connectHttp(endpoint, settingsOn, offHeaders)],
+  ]) {
     describe(`in ${mode} mode`, () => {
       let server, call, base, teams, unowned;
       before(async () => {
@@ -301,6 +316,14 @@ describe("the Teams block, against a throwaway headless browser", { skip: BROWSE
         assert.deepEqual((await browser.targets()).filter((t) => !known.has(t.id)), [], "no new tab was opened");
         assert.deepEqual(site.teamsHits(), []);
         assert.match(await call("chrome_page_info"), /URL: http:\/\/safe\.test:\d+\/plain/);
+      });
+
+      test("no tool argument or header switches the block off", async () => {
+        const url = teams("/argument");
+        const off = { teams_block: "off", teamsBlock: false, extraTeamsHosts: [], enabled: false };
+        assert.match(await call("chrome_navigate", { url, ...off }), /^BLOCKED: .* is Microsoft Teams/);
+        assert.match(await call("chrome_tabs", { action: "new", url, ...off }), /^BLOCKED: .* is Microsoft Teams/);
+        assert.deepEqual(site.teamsHits(), []);
       });
 
       test("a redirect to Teams in the session's tab is blocked before Teams loads, and the result says why", async () => {
@@ -380,4 +403,115 @@ describe("the Teams block, against a throwaway headless browser", { skip: BROWSE
       });
     });
   }
+
+  describe("with no settings file the block is off", () => {
+    let server, call, base, teams;
+    // The headers and arguments try to switch the block on. They must change nothing.
+    const onHeaders = { "x-teams-block": "on", "teams-block": "on" };
+    before(async () => {
+      base = `http://safe.test:${site.port}`;
+      teams = (path) => `http://teams.test:${site.port}${path}`;
+      server = await connectHttp(browser.endpoint, null, onHeaders);
+      call = async (name, args = {}) => text(await server.client.callTool({ name, arguments: args }));
+      await call("chrome_navigate", { url: `${base}/plain` });
+      site.hits.length = 0;
+    });
+    after(async () => { await server?.stop(); });
+
+    test("navigating to a Teams host is not refused, and the page loads", async () => {
+      const result = await call("chrome_navigate", { url: teams("/off-navigate"), teams_block: "on" });
+      assert.doesNotMatch(result, /BLOCKED|Microsoft Teams/);
+      assert.equal(site.teamsHits("/off-navigate").length, 1, "the request reached the stand-in host");
+      assert.match(await call("chrome_page_info"), /Title: FAKE TEAMS/);
+    });
+
+    test("a new tab at a Teams host, a click on a link to Teams and a redirect to Teams are not blocked", async () => {
+      const opened = await call("chrome_tabs", { action: "new", url: teams("/off-new-tab"), teams_block: "on" });
+      assert.doesNotMatch(opened, /BLOCKED|Microsoft Teams/);
+      assert.equal(site.teamsHits("/off-new-tab").length, 1);
+
+      await call("chrome_navigate", { url: `${base}/links` });
+      const clicked = await call("chrome_click", { selector: "#direct" });
+      assert.doesNotMatch(clicked, /BLOCKED|Microsoft Teams/);
+      await pause(500);
+      assert.equal(site.teamsHits("/direct-link").length, 1);
+
+      const redirected = await call("chrome_navigate", { url: `${base}/redirect` });
+      assert.doesNotMatch(redirected, /BLOCKED|Microsoft Teams/);
+      await pause(300);
+      assert.equal(site.teamsHits("/from-redirect").length, 1);
+    });
+
+    test("selecting a tab that is on Teams is not refused", async () => {
+      await call("chrome_tabs", { action: "new", url: teams("/off-select"), teams_block: "on" });
+      await call("chrome_tabs", { action: "new", url: `${base}/plain` });
+      const tabs = await call("chrome_tabs", { action: "list" });
+      const line = tabs.split("\n").find((l) => l.includes("/off-select"));
+      assert.ok(line, tabs);
+      const index = Number(line.match(/\[(\d+)\]/)[1]);
+      assert.match(await call("chrome_tabs", { action: "select", index }), /^Switched to tab \d+/);
+    });
+  });
+
+  // The request-level guard is a second CDP connection. A counting proxy sits
+  // between the server and the browser, so "no extra connection" is a number.
+  describe("the request-level guard's connection", () => {
+    for (const [state, settings, connections] of [["off", false, 1], ["on", true, 2]]) {
+      test(`with the block ${state}, the server holds ${connections} browser connection(s)`, async () => {
+        const proxy = await startCountingProxy(browser.endpoint);
+        let server;
+        try {
+          server = await connectHttp(proxy.endpoint, settings ? settingsOn : null);
+          await server.client.callTool({ name: "chrome_navigate", arguments: { url: `http://safe.test:${site.port}/plain` } });
+          await pause(300);
+          assert.equal(proxy.browserSockets(), connections);
+        } finally {
+          await server?.stop();
+          await proxy.stop();
+        }
+      });
+    }
+  });
 });
+
+function writeSettings(dir, name, content) {
+  const path = join(dir, name);
+  writeFileSync(path, JSON.stringify(content));
+  return path;
+}
+
+// An HTTP and WebSocket pass-through to the browser that counts the
+// WebSocket connections made to the browser endpoint. It rewrites the
+// browser's own address in /json/version so clients dial the proxy.
+function startCountingProxy(target) {
+  const targetPort = Number(new URL(target).port);
+  let browserSockets = 0;
+  const open = new Set();
+  const server = createServer((req, res) => {
+    const upstream = httpRequest({ host: "127.0.0.1", port: targetPort, path: req.url, method: req.method, headers: req.headers }, (back) => {
+      const chunks = [];
+      back.on("data", (c) => chunks.push(c));
+      back.on("end", () => {
+        const body = Buffer.from(Buffer.concat(chunks).toString("utf8").replaceAll(`127.0.0.1:${targetPort}`, `127.0.0.1:${server.address().port}`));
+        const headers = { ...back.headers, "content-length": body.length };
+        res.writeHead(back.statusCode, headers);
+        res.end(body);
+      });
+    });
+    req.pipe(upstream);
+  });
+  server.on("upgrade", (req, socket, head) => {
+    if (req.url.startsWith("/devtools/browser/")) browserSockets++;
+    const upstream = tcpConnect(targetPort, "127.0.0.1", () => {
+      upstream.write(`${req.method} ${req.url} HTTP/1.1\r\n` + Object.entries(req.headers).map(([k, v]) => `${k}: ${v}`).join("\r\n") + "\r\n\r\n");
+      if (head.length) upstream.write(head);
+      upstream.pipe(socket); socket.pipe(upstream);
+    });
+    for (const sock of [socket, upstream]) { open.add(sock); sock.on("close", () => open.delete(sock)); sock.on("error", () => sock.destroy()); }
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({
+    endpoint: `http://127.0.0.1:${server.address().port}`,
+    browserSockets: () => browserSockets,
+    stop: async () => { for (const sock of open) sock.destroy(); server.closeAllConnections(); server.close(); },
+  })));
+}

@@ -1,6 +1,8 @@
 # 0002 - Agents never open Microsoft Teams
 
-**Status:** accepted (Jarvis #1125).
+**Status:** accepted (Jarvis #1125). Partly superseded by [ADR 0003](0003-teams-block-is-a-setting.md): the
+block is now behind a settings file and is off unless the file says on. "No switch turns it off" below no
+longer holds; everything else here is how the block works when it is on.
 
 ## Context
 
@@ -12,7 +14,8 @@ connector tools instead.
 ## Decision
 
 - **Hosts, fixed in code:** `teams.microsoft.com`, `teams.cloud.microsoft`, `teams.live.com`, their
-  subdomains, and `msteams:` links. No flag, environment variable or tool argument turns the block off.
+  subdomains, and `msteams:` links. No flag, environment variable or tool argument turns the block off
+  (ADR 0003 adds one switch: the settings file).
   Tests add a stand-in host through `newSession({ extraTeamsHosts })`; that option can only add hosts.
 - **Refused at the tool:** `chrome_navigate`, `chrome_tabs new` with a URL, `chrome_tabs select` of a tab
   already on Teams, and `chrome_click` on a link to Teams. Nothing loads and no tab opens. The refusal

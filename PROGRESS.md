@@ -2,6 +2,15 @@
 
 Session log. One short entry per work session.
 
+## 2026-12-03 - The Teams block is off unless a settings file switches it on (Jarvis #1147)
+
+- `~/.config/jarvis/chrome-mcp.json` with `"teams_block": "on"` switches the block on; anything else, or no
+  file, means off. Read once at start; one start log line names the state and, when off, the reason.
+- Off: no Teams refusal and `TeamsGuard` is not started (no second CDP connection). On: as #1125.
+- One value, `teamsBlockOn`, checked in `teamsRefused` and `guardOwnedTab`. ADR 0003 (partly supersedes 0002).
+- Tests: `test/teams-setting.test.js` (loader and start line, no browser), `test/teams.test.js` (the #1125
+  cases run with a settings file that says on; off cases; connection count). Not deployed: the lead restarts.
+
 ## 2026-12-03 - Agents never open Teams (Jarvis #1125)
 
 - Teams hosts and `msteams:` refused at navigate, new tab, tab select and link click.
