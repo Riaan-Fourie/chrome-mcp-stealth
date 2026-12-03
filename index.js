@@ -890,7 +890,7 @@ async function connectBrowser() {
       const cdp = await connected.newBrowserCDPSession();
       cdp.on("Target.targetCreated", ({ targetInfo }) => noteTarget(targetInfo));
       cdp.on("Target.targetInfoChanged", ({ targetInfo }) => noteTarget(targetInfo));
-      cdp.on("Target.targetDestroyed", ({ targetId }) => releaseTab(targetId));
+      cdp.on("Target.targetDestroyed", ({ targetId }) => { releaseTab(targetId); closesUnderWay.get(targetId)?.(); });
       await cdp.send("Target.setDiscoverTargets", { discover: true });
       const { targetInfos } = await cdp.send("Target.getTargets");
       const present = new Set(targetInfos.map((t) => t.targetId));
@@ -980,6 +980,7 @@ async function forceReconnect() {
 //   - With no owned tab for CHROME_MCP_DISCONNECT_AFTER_MS and no call
 //     running, the server lets go of Chrome. The next call reconnects.
 const ownedTabs = new Map(); // CDP target id -> { session, lastCall, url, title, closing }
+const closesUnderWay = new Map(); // target id -> resolve, called when Chrome reports the tab gone
 let callsInFlight = 0;
 
 const NO_TAB = "This session has no tab. Call chrome_navigate with a URL, or chrome_tabs new.";
@@ -1102,7 +1103,17 @@ async function closeTabNow(targetId, why, entry) {
     log(`left tab ${shortId(targetId)} open on about:blank, the last page in Chrome; it was on ${host} (${why}${owner})`);
     return "released";
   }
-  await browserCdp.send("Target.closeTarget", { targetId });
+  // Done when Chrome reports the tab gone, not when it accepts the command, so
+  // the page list read after a close no longer holds it.
+  let timer;
+  const gone = new Promise((resolve) => { closesUnderWay.set(targetId, resolve); timer = setTimeout(resolve, 5000); });
+  try {
+    await browserCdp.send("Target.closeTarget", { targetId });
+    await gone;
+  } finally {
+    clearTimeout(timer);
+    closesUnderWay.delete(targetId);
+  }
   releaseTab(targetId);
   log(`closed tab ${shortId(targetId)} on ${host} (${why}${owner})`);
   return "closed";
