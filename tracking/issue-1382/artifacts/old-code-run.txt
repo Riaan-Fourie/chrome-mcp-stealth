@@ -1,0 +1,75 @@
+Criterion 18: the new tests against the unchanged index.js of origin/main (58625f0).
+
+How: a scratch copy of origin/main (git archive), with test/wait-in-call.test.js from this branch copied in
+and node_modules linked from the branch. Run there:
+  CDP_ENDPOINT=http://127.0.0.1:9 node --test --test-concurrency=1 test/wait-in-call.test.js
+The copy's index.js is byte-identical to `git show origin/main:index.js` (md5 e5fae325bca8b0c18fc742391637f835).
+Criteria 1-3, 5-13 and 17 must fail on the old code; 4, 14, 15, 16 and 19-21 may pass.
+Criterion 4 fails here only because its test also asserts the Found line, which the old code never writes.
+The two tests with no criterion number are the re-run guard (scope pin 4, ADR 0007).
+Criterion 7 runs its navigate half and its click half at once, and the navigate half is the one reported below.
+The click half was also run alone on the same old copy (the test with the navigate half cut out): it fails too.
+
+Result lines:
+  ✖ criterion 1: navigate with waitFor returns once the late element is visible, with a Found line; without it the element is still missing (162.845875ms)
+  ✖ criterion 2: navigate with waitFor returns once a hidden element is shown, not once it is in the page (75.618875ms)
+  ✖ criterion 3: the Title line is read after the wait, and shows the title the page set (71.179833ms)
+  ✖ criterion 4: an element that is visible at load adds no fixed delay (90.899708ms)
+  ✖ criterion 5: click with waitFor returns once the panel is visible, after one click, with the Found line (128.639417ms)
+  ✖ criterion 6: a click that loads a page waits on the new page (166.502667ms)
+  ✖ criterion 7: in stealth mode both tools return only once the element is visible (2073.19625ms)
+  ✖ criterion 8: settleMs with no waitFor pauses, for navigate and for click (85.881083ms)
+  ✖ criterion 9: with waitFor and settleMs, the pause starts once the element is visible (73.807666ms)
+  ✖ criterion 10: a settleMs above 10000 pauses 10000 ms and no more, and says so; the schema declares the maximum (1.972875ms)
+  ✖ criterion 11: a waitFor that never shows is an error after about 5000 ms, that names the selector and keeps the first line; settleMs is not paid (123.923959ms)
+  ✖ criterion 12: a waitFor that is not a valid selector is an error at once, that names waitFor and the selector and keeps the first line (81.080625ms)
+  ✖ criterion 13: an argument of the wrong kind is refused, names the argument, and the action does not happen (81.927ms)
+  ✔ criterion 14: a blocked domain and a click with no tab give the same refusal at once, with or without the new arguments (2.475875ms)
+  ✖ a failed wait whose text holds a phrase that makes a call re-run is not re-run (153.807625ms)
+  ✖ a wait that fails because its tab was closed is not re-run (620.838292ms)
+  ✔ criterion 15: with neither argument, or settleMs 0, the result is the text of today and adds no delay (237.267125ms)
+  ✔ criterion 16: chrome_wait still waits for a selector, times out on one that never shows, and waits a time with no tab (605.373917ms)
+  ✖ criterion 17: tools/list shows waitFor and settleMs on navigate and click, optional, and the old arguments unchanged (2.065916ms)
+✖ navigate and click wait inside the call (4972.283833ms)
+ℹ tests 19
+ℹ suites 1
+ℹ pass 3
+ℹ fail 16
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5446.775042
+
+Why each failing test failed (the first assertion message, stack traces left out):
+✖ criterion 1: navigate with waitFor returns once the late element is visible, with a Found line; without it the element is still missing
+    AssertionError [ERR_ASSERTION]: the element is visible right after the call returns
+✖ criterion 2: navigate with waitFor returns once a hidden element is shown, not once it is in the page
+    AssertionError [ERR_ASSERTION]: the panel's display is no longer none
+✖ criterion 3: the Title line is read after the wait, and shows the title the page set
+    AssertionError [ERR_ASSERTION]: the Title line shows the new title: Navigated to http://site.test:59710/late?ms=1500&retitle=1
+✖ criterion 4: an element that is visible at load adds no fixed delay
+    AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+✖ criterion 5: click with waitFor returns once the panel is visible, after one click, with the Found line
+    AssertionError [ERR_ASSERTION]: the panel is visible right after the call returns
+✖ criterion 6: a click that loads a page waits on the new page
+    AssertionError [ERR_ASSERTION]: the element of the new page is visible right after the call returns
+✖ criterion 7: in stealth mode both tools return only once the element is visible
+    AssertionError [ERR_ASSERTION]: stealth navigate: the element is visible right after the call returns
+✖ criterion 8: settleMs with no waitFor pauses, for navigate and for click
+    AssertionError [ERR_ASSERTION]: navigate with settleMs 1500 took 7 ms
+✖ criterion 9: with waitFor and settleMs, the pause starts once the element is visible
+    AssertionError [ERR_ASSERTION]: the page recorded when it showed the element
+✖ criterion 10: a settleMs above 10000 pauses 10000 ms and no more, and says so; the schema declares the maximum
+    AssertionError [ERR_ASSERTION]: chrome_navigate: settleMs maximum
+✖ criterion 11: a waitFor that never shows is an error after about 5000 ms, that names the selector and keeps the first line; settleMs is not paid
+    AssertionError [ERR_ASSERTION]: navigate took 7 ms: about 5000, with no settleMs after it
+✖ criterion 12: a waitFor that is not a valid selector is an error at once, that names waitFor and the selector and keeps the first line
+    AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ criterion 13: an argument of the wrong kind is refused, names the argument, and the action does not happen
+    AssertionError [ERR_ASSERTION]: navigate with waitFor "" is an error
+✖ a failed wait whose text holds a phrase that makes a call re-run is not re-run
+    AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ a wait that fails because its tab was closed is not re-run
+    AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ criterion 17: tools/list shows waitFor and settleMs on navigate and click, optional, and the old arguments unchanged
+    TypeError: Cannot read properties of undefined (reading 'type')

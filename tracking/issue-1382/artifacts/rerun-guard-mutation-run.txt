@@ -1,0 +1,26 @@
+Mutation check for the re-run guard (ADR 0007).
+
+How: a scratch copy of this branch's index.js with one change: `!(error instanceof ActionDoneError) && (` in
+createMcpServer's retry condition replaced by `true && (`, so a failed wait is re-run again as before.
+The two re-run tests were run there:
+  CDP_ENDPOINT=http://127.0.0.1:9 node --test --test-concurrency=1 --test-name-pattern="not re-run" test/wait-in-call.test.js
+Both must fail. On the real code both pass.
+
+Result lines (the mutant):
+  ✖ a failed wait whose text holds a phrase that makes a call re-run is not re-run (397.707791ms)
+  ✖ a wait that fails because its tab was closed is not re-run (5698.588417ms)
+✖ navigate and click wait inside the call (6384.067417ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7259.251458
+
+Why each failed:
+✖ a failed wait whose text holds a phrase that makes a call re-run is not re-run
+    AssertionError [ERR_ASSERTION]: the click happened once, not again after a reconnect
+✖ a wait that fails because its tab was closed is not re-run
+    AssertionError [ERR_ASSERTION]: the call failed when the tab closed (5693 ms), it did not wait out its limit

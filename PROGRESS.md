@@ -2,6 +2,19 @@
 
 Session log. One short entry per work session.
 
+## 2026-12-09 - Navigate and click can wait inside the call (Jarvis #1382)
+
+- `chrome_navigate` and `chrome_click` take an optional `waitFor` (a selector) and `settleMs` (a pause, 0 to
+  10000; more is cut to 10000 and the result says so). Order: the action, the wait, the pause, then the result.
+  The wait is `page.waitForSelector` for up to 5000 ms (`WAIT_FOR_TIMEOUT_MS`, one named constant); success adds
+  `Found: <selector>`. No timeout argument: `chrome_wait` stays for longer waits.
+- A wait that times out or fails is an error result that keeps the call's first line and says the action
+  already happened. It carries a marker so the whole-call reconnect retry never runs the click twice (ADR 0007). Bad
+  argument values are refused before the action. Blocked domains, Teams refusals and a click with no tab return
+  as before.
+- Tests: `test/wait-in-call.test.js` (a throwaway headless browser and a local site; each wait is measured against
+  the moment the page recorded). Not deployed: new sessions pick it up after the merge.
+
 ## 2026-12-09 - Screenshots are at screen size by default (Jarvis #1381)
 
 - `chrome_screenshot` returns a PNG at CSS pixels by default; the new optional `detail: "high"` gives device pixels.
