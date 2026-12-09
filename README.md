@@ -30,8 +30,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for full implementation details.
 ## Security Model
 
 1. **Prompt injection scanner** — 20+ regex patterns detect instruction override attempts, social engineering, and data exfiltration commands in page content
-2. **Content sanitization** — Hidden text is left out of the snapshot: elements with `display: none`, `visibility: hidden`, `aria-hidden`, `opacity: 0`, `font-size: 0` or a box of zero width and height, and anything inside `<script>`, `<style>` or `<template>`. The value of a password field is never shown. Text moved off screen is not stripped
-3. **Content spotlighting** — All page content is wrapped in `<EXTERNAL_CONTENT trust="untrusted">` tags with security footers. A closing tag inside the page text is escaped, so a page cannot end the block early
+2. **Content sanitization** - Hidden text is left out of the snapshot: elements with `display: none`, `visibility: hidden`, `aria-hidden`, `opacity: 0`, `font-size: 0` or a box of zero width and height, and anything inside `<script>`, `<style>` or `<template>`. The value of a password field is never shown. Text moved off screen is not stripped
+3. **Content spotlighting** - All page content is wrapped in `<EXTERNAL_CONTENT trust="untrusted">` tags with security footers. A closing tag inside the page text is escaped, so a page cannot end the block early
 4. **Domain controls** — Cloud metadata endpoints are blocked entirely; banking/email domains trigger warnings; stealth-only domains enforce stealth mode
 5. **Microsoft Teams block (off by default)** - when switched on, agents cannot open Teams: Teams links are refused, and in the agent's own tabs every request to a Teams host is blocked before it leaves Chrome ([ADR 0002](docs/adr/0002-never-open-teams.md), [ADR 0003](docs/adr/0003-teams-block-is-a-setting.md))
 
