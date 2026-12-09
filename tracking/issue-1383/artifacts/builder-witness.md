@@ -36,7 +36,7 @@ review and the L4 witness take it from here.
    - `teams` "clicking a link to Teams in the session's tab" (a fixed 800 ms pause after a `window.open`) failed in run 1 (stdio
      mode) and run 2 (both modes). Run alone, twice each: the unchanged head failed once, the branch failed once.
    - `tab-lifecycle` criteria 5 to 9 failed in run 2 with "timed out after 20000 ms waiting for the start line": the spawned
-     server did not print its start line in 20 s on the loaded Mac. It passed in run 1 and when run alone (28 s, under load).
+     server did not print its start line in 20 s on the loaded Mac. It passed in run 1 and when run alone (11 tests, 11 pass, with the load average at 107).
    The no-tab snapshot assertions this L5 must leave alone (`tab-owners` line 184, `tab-lifecycle` lines 161 and 347) passed in
    run 1 and were not edited (`git diff f3be0f6 HEAD -- test` lists only the new file and `stealth.test.js`). The two skips are
    the two that skip before this change (they need Chrome on the agent port). **So the suite is not clean on this Mac under

@@ -46,7 +46,9 @@ the protection stays and that the mechanism is the builder's, with no lasting ma
 - A literal `</EXTERNAL_CONTENT>` in page text is written as `<\/EXTERNAL_CONTENT>`, in any case, so a page
   cannot close the untrusted block early.
 - One 5,000 ms limit (`WAIT_FOR_TIMEOUT_MS`, from ADR 0007) covers the whole call. A selector that matches
-  nothing, a page too slow to read and a hung page all give a timeout error, not a partial snapshot.
+  nothing, and a page too slow to read, give a timeout error, not a partial snapshot. Taking the marks off has its
+  own 5,000 ms bound. A page that is frozen is written for (the unmark is queued behind the mark, and the CDP
+  session stays attached if it did not finish) but no test freezes one.
 - Any failure is an error result: no match, more than one match, a selector that is not valid, a lost page. The
   `catch` that returned a different kind of content is gone. `extractSafePageText` and `getAccessibilityTree`
   are deleted with their tests; git keeps them.
