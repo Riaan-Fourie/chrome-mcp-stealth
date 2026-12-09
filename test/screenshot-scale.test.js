@@ -360,7 +360,11 @@ describe("chrome_screenshot size at page ratio 2", { skip: SKIP, timeout: 240000
     test(`a page that lies about its ${lie} still gets a shot at the real size, and twice that with detail high`, () => rig.withSession(async (s) => {
       await s.navigate("/fixed");
       const real = await s.pageNumbers(); // the browser's own numbers, from a page that does not lie
-      assert.deepEqual([real.ratio, real.innerWidth, real.innerHeight], [2, 800, 600]);
+      assert.equal(real.ratio, 2, "this browser has page ratio 2");
+      // The window is not always 800x600 inside (CI's Chrome leaves room for its own bars). Whatever it is, it must
+      // not be what the "size" lie says, or the test could not tell the two apart.
+      assert.notEqual(real.innerWidth, 1000);
+      assert.notEqual(real.innerHeight, 700);
       await s.navigate(liar());
       await checkTheLie(s);
       const normal = await s.shot();
