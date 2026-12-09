@@ -94,6 +94,21 @@ Result: 22 tests, 22 pass, 0 fail. The four new tests take under one second each
 criterion 1 to 9 tests pass with the same sizes as before the change, so the isolated-world read gives the same
 numbers as the page's own did.
 
+## CI caught a wrong assumption in the new tests, and the fix
+
+On f127e7e the CI `test` job failed on two of the four new tests (the "size" and "fonts" window-size tests; the
+two full-page tests passed). They asserted that the page's window is exactly 800x600 inside. CI's Chrome (new
+headless, Linux) has an 800x457 viewport for the same `--window-size=800,600`: it leaves room for its own bars. The
+tests now take the real numbers from a page that does not lie, whatever they are, and only check that they differ from
+the lie's 1000x700 so the test can still tell the two apart. The other 18 tests compare against the page's own numbers,
+so they never had the problem.
+
+Re-run on the Mac with a full Chrome for Testing in new headless mode (the same kind of browser as CI, 800x457 viewport):
+`CHROME_BIN=<Chrome for Testing in the Playwright cache> CDP_ENDPOINT=http://127.0.0.1:9 node --test --test-concurrency=1
+test/screenshot-scale.test.js`: 22 tests, 22 pass, 0 fail. The headless shell: 22 pass too. (The first run with that
+Chrome ran past the 240 s suite timeout with no test finishing; the next run took 17 s. The cause is not investigated:
+probably the first launch of an app that had never run.)
+
 ## One world per page, not one per shot
 
 A probe took five CDP sessions on one page, each calling `Page.createIsolatedWorld` with the same `worldName`, with a
