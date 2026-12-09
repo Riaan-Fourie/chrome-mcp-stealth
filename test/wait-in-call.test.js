@@ -408,7 +408,7 @@ describe("navigate and click wait inside the call", { skip: BROWSER ? false : "n
         assert.ok(waited < 10000, "the page started");
         await pause(100);
       }
-      await pause(500); // the page has loaded and the call is in its wait
+      await pause(1500); // the page has loaded and the call is in its wait, even on a slow machine
       const tab = (await browser.pages()).find((p) => p.url.includes(`tag=${tag}`));
       assert.ok(tab, "the page is open in the browser");
       await browser.closeTab(tab.id);
