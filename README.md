@@ -30,8 +30,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for full implementation details.
 ## Security Model
 
 1. **Prompt injection scanner** — 20+ regex patterns detect instruction override attempts, social engineering, and data exfiltration commands in page content
-2. **Content sanitization** — Hidden/invisible elements are stripped before returning page text, preventing injection via zero-size or off-screen elements
-3. **Content spotlighting** — All page content is wrapped in `<EXTERNAL_CONTENT trust="untrusted">` tags with security footers
+2. **Content sanitization** — Hidden text is left out of the snapshot: elements with `display: none`, `visibility: hidden`, `aria-hidden`, `opacity: 0`, `font-size: 0` or a box of zero width and height, and anything inside `<script>`, `<style>` or `<template>`. The value of a password field is never shown. Text moved off screen is not stripped
+3. **Content spotlighting** — All page content is wrapped in `<EXTERNAL_CONTENT trust="untrusted">` tags with security footers. A closing tag inside the page text is escaped, so a page cannot end the block early
 4. **Domain controls** — Cloud metadata endpoints are blocked entirely; banking/email domains trigger warnings; stealth-only domains enforce stealth mode
 5. **Microsoft Teams block (off by default)** - when switched on, agents cannot open Teams: Teams links are refused, and in the agent's own tabs every request to a Teams host is blocked before it leaves Chrome ([ADR 0002](docs/adr/0002-never-open-teams.md), [ADR 0003](docs/adr/0003-teams-block-is-a-setting.md))
 
@@ -43,7 +43,7 @@ Additionally, all output is scanned for credential patterns (API keys, tokens, J
 |------|---------|
 | `chrome_set_mode` | Switch between stealth/fast mode |
 | `chrome_navigate` | Navigate to URL; optional `waitFor` (selector to wait for) and `settleMs` (fixed pause) |
-| `chrome_snapshot` | Get sanitized accessibility tree |
+| `chrome_snapshot` | Get a sanitized text snapshot of the page (headings, paragraphs, lists, code, links, buttons, field values); optional `selector` snapshots one element; cut at 8,000 characters |
 | `chrome_screenshot` | Take PNG screenshot at screen (CSS pixel) size; `detail: "high"` for device pixels; `fullPage` for the whole page |
 | `chrome_click` | Click element (Bezier mouse in stealth); optional `waitFor` and `settleMs`, as for `chrome_navigate` |
 | `chrome_type` | Type text (Gaussian delays in stealth) |
@@ -145,6 +145,25 @@ is paid after a failure. The server never re-runs such a call, whatever the text
 ([ADR 0007](docs/adr/0007-a-failed-wait-after-an-action-is-never-re-run.md)). A wrong kind of value (an empty or non-string `waitFor`, a `settleMs` that
 is negative or not a number) is refused before the action runs, and the error names the argument. A blocked
 domain, a Teams refusal and a click with no tab return as before, without waiting.
+
+## Reading a page with chrome_snapshot
+
+`chrome_snapshot` returns the page's text as Playwright's accessibility tree (`ariaSnapshot()`): each heading with
+its level, each paragraph, code, list items, links with their addresses, buttons and the value of a text field.
+The result starts with the `Page:` and `URL:` lines, then the content between the `EXTERNAL_CONTENT` labels, then
+the `SECURITY:` footer, then any injection warning.
+
+- `selector` (optional): a CSS or Playwright selector, as `chrome_click` takes it. It snapshots only that
+  element, and it must match exactly one element. Leave it out for the whole page.
+- The content is cut at 8,000 characters. When it is cut, a note after the footer says how many characters were
+  kept, how long the full text is, and that `selector` narrows the snapshot. The cut never splits an emoji.
+  Credentials are redacted, and the page is scanned for injection phrases, before the cut.
+- Hidden text and password values are taken out first (see Security Model, item 2). The page is touched only when
+  it has something to hide: `aria-hidden` is set on those elements for the length of the call and put back after
+  it ([ADR 0008](docs/adr/0008-snapshot-from-aria-snapshot.md)).
+- A failure is an error result, never a different kind of content. A selector that matches nothing gives an error
+  after 5000 ms (the same limit as `waitFor`). A selector that matches several elements, or is not valid, gives
+  an error at once. Each error names the selector.
 
 ## Microsoft Teams block
 
