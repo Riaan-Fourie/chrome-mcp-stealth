@@ -41,7 +41,7 @@ scroll:
 - **Not used: `scale: "css"`** (does nothing here, see Context) and **`Emulation.setDeviceMetricsOverride`**
   (changes the page's own layout and ratio).
 - **Not kept from Playwright's route:** it hid the text caret with a style it put into the page and removed
-  again. The CDP route does not touch the page. It still waits for `document.fonts.ready`, as Playwright did.
+  again. The CDP route does not change the page. It still waits for `document.fonts.ready`, as Playwright did.
 
 ## Consequences
 

@@ -1401,18 +1401,18 @@ async function captureScreenshot(page, { fullPage, deviceSize }) {
       return { ratio: window.devicePixelRatio, width: window.innerWidth, height: window.innerHeight };
     });
     const { visualViewport, cssContentSize } = await cdp.send("Page.getLayoutMetrics");
-    const perDip = deviceSize ? 1 : 1 / view.ratio;
+    const outputScale = deviceSize ? 1 : 1 / view.ratio;
     let clip;
     let captureBeyondViewport = false;
     if (fullPage) {
-      clip = { x: 0, y: 0, width: cssContentSize.width, height: cssContentSize.height, scale: perDip };
+      clip = { x: 0, y: 0, width: cssContentSize.width, height: cssContentSize.height, scale: outputScale };
       captureBeyondViewport = clip.width > view.width || clip.height > view.height;
     } else {
       // The visible area at its scroll offset, and under a pinch zoom.
       clip = {
         x: visualViewport.pageX, y: visualViewport.pageY,
         width: Math.ceil(view.width / visualViewport.scale), height: Math.ceil(view.height / visualViewport.scale),
-        scale: visualViewport.scale * perDip,
+        scale: visualViewport.scale * outputScale,
       };
     }
     const { data } = await cdp.send("Page.captureScreenshot", { format: "png", clip, captureBeyondViewport });
