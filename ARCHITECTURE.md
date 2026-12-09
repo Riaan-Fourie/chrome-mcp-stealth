@@ -82,7 +82,11 @@ those out first (ADR 0008):
   with nothing to hide is not touched.
 - Order of work: take the tree, redact credentials, escape a closing trust label, scan for injection, cut at
   8,000 characters (never inside a surrogate pair), wrap in the trust labels.
-- One 5,000 ms limit (`WAIT_FOR_TIMEOUT_MS`) covers the whole call. Every failure is an error result.
+- Time limits: the read (isolated world, marks, `ariaSnapshot()`) has a 5,000 ms limit (`WAIT_FOR_TIMEOUT_MS`), and
+  taking the marks off has its own second 5,000 ms bound. Redaction and the injection scan run after both, with no
+  limit, so their patterns must cost time in proportion to the text. Every failure is an error result.
+- Snapshots of one page take turns (a queue per page in `readPageTree`), so one call cannot take another's marks off
+  while it is still reading. The limits count from the start of a call's turn.
 
 ### Layer 3: Content Spotlighting
 All page content is wrapped in trust boundary tags:

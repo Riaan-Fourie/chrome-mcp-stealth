@@ -162,8 +162,11 @@ the `SECURITY:` footer, then any injection warning.
   it has something to hide: `aria-hidden` is set on those elements for the length of the call and put back after
   it ([ADR 0008](docs/adr/0008-snapshot-from-aria-snapshot.md)).
 - A failure is an error result, never a different kind of content. A selector that matches nothing gives an error
-  after 5000 ms (the same limit as `waitFor`). A selector that matches several elements, or is not valid, gives
-  an error at once. Each error names the selector.
+  after 5000 ms of reading (the same limit as `waitFor`). A selector that matches several elements, or is not valid,
+  gives an error at once. Each error names the selector.
+- The 5000 ms limit covers the read only. Taking the temporary marks off has its own second 5000 ms bound, and
+  the redaction and the injection scan after them have no limit. Two snapshots of one tab take turns, so a snapshot
+  that waits behind another takes longer than 5000 ms in total.
 
 ## Microsoft Teams block
 

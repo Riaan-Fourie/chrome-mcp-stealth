@@ -45,10 +45,34 @@ the protection stays and that the mechanism is the builder's, with no lasting ma
   `selector`.
 - A literal `</EXTERNAL_CONTENT>` in page text is written as `<\/EXTERNAL_CONTENT>`, in any case, so a page
   cannot close the untrusted block early.
-- One 5,000 ms limit (`WAIT_FOR_TIMEOUT_MS`, from ADR 0007) covers the whole call. A selector that matches
-  nothing, and a page too slow to read, give a timeout error, not a partial snapshot. Taking the marks off has its
-  own 5,000 ms bound. A page that is frozen is written for (the unmark is queued behind the mark, and the CDP
-  session stays attached if it did not finish) but no test freezes one.
+- The read has a 5,000 ms limit (`WAIT_FOR_TIMEOUT_MS`, from ADR 0007): the isolated world, the marks and
+  `ariaSnapshot()` together. A selector that matches nothing, and a page too slow to read, give a timeout error,
+  not a partial snapshot. Taking the marks off has its own, second 5,000 ms bound. Redaction, the closing-label
+  escape and the injection scan run after both and have no time limit, so they must cost time in proportion to
+  the text (see the scan bullet below). A call can therefore take up to about 10,000 ms before the scan.
+- A read that loses the race against its limit is cancelled. It sets a flag, and a read still waiting for its
+  isolated world sends no marks when the world arrives. Without the flag, cleanup took a call with no world yet
+  for a clean one and detached, and a world that answered before the detach finished got its marks sent and never
+  removed. A page that is frozen is written for (the unmark is queued behind the mark, and the CDP session stays
+  attached if it did not finish) but no test freezes one.
+- Snapshots of one page take turns. Tool calls are not serialized per session, and a client can send two
+  `chrome_snapshot` calls at once. With the marks shared, the second walk skips an element the first call marked
+  and records nothing for it, and the first call's cleanup then takes the mark off while the second call is still
+  reading: the second result holds a password value and hidden text. So `readPageTree` keeps a queue per page (a
+  `WeakMap` from the page to the tail of its chain), and a call starts its read when the one before it has
+  finished, marks off included. The page object is shared by every session, so the queue also covers two sessions
+  on one tab. The limits above count from the start of a call's turn, not from the moment it was made. A snapshot
+  that waits behind another takes longer than 5,000 ms in total, and a hung page makes a queue of snapshots wait
+  one after another (each is bounded by its own two limits). A count of marks per element, kept in the isolated
+  world, would let snapshots run together. It was left out: it depends on the browser handing every call the same
+  isolated world, which was not checked, and the queue needs nothing from the browser.
+- The injection patterns run on the whole tree, and one tree line is one paragraph, so one hostile line can be
+  hundreds of kilobytes. A pattern whose cost grows with the square of the line is a way for a page to stall the
+  one server process that every session uses. Two patterns had that shape, and both are rewritten so the cost is
+  in proportion to the length: `navigate to ... and send` has a gap of 5 to 200 characters that starts and ends
+  with a character that is not white space (the gap and the white space around it can no longer be split in many
+  ways), and `claude, please` uses `\s*(?:,\s*)?` where it had `\s*,?\s*`. A test times each of them on a line
+  of hundreds of kilobytes, and one test times every pattern in the list on repeated shapes.
 - Any failure is an error result: no match, more than one match, a selector that is not valid, a lost page. The
   `catch` that returned a different kind of content is gone. `extractSafePageText` and `getAccessibilityTree`
   are deleted with their tests; git keeps them.
@@ -63,12 +87,20 @@ the protection stays and that the mechanism is the builder's, with no lasting ma
   inline blocks) hides its children even when they set their own size. A native checkbox hidden with
   `opacity: 0` behind a styled label is left out, so its checked state is not shown. Both were true of the old
   path as well.
-- A page that watches its own attributes (a `MutationObserver`) sees `aria-hidden` set and removed during a
-  snapshot, but only when something on it was hidden. The page can read nothing from the isolated world.
+- The temporary `aria-hidden` is also written on stealth-only domains. `chrome_evaluate` refuses a page write
+  there (Layer 6, a paste signature), and the snapshot's mark is not a paste, so nothing blocks it. It happens only
+  when the page has something to hide, and the page can read nothing from the isolated world. But the page's own
+  script can see the attribute change.
+- A page's `MutationObserver` can strip the marks as they are set. A page that removes `aria-hidden` the moment
+  it appears leaves the text it hid with `opacity: 0`, `font-size: 0` or a zero-size box in the snapshot, and a
+  password value too. This is a bounded bypass: the text is only what the page's own styles hide, the credential
+  redaction and the injection scan still run on it, and text moved off screen is not stripped by any rule here.
+  It is a known limit of using a mark on the page to steer `ariaSnapshot()`, and no test covers it.
 - A zero-size box that holds visible overflow is left out, as before. Text moved off screen is not stripped (it
   never was), and the content of an iframe is not in the tree: Playwright shows only the frame.
-- The injection patterns now scan the whole tree, not a short list. One pattern, `navigate to ... and send`,
-  backtracks badly on a very long line with many `navigate to` in it. A probe on a throwaway line of repeated
-  `navigate to` text (two runs): 18,000 characters took about 50 ms, 36,000 took 175 to 250 ms and 72,000 took 0.7
-  to 1.4 seconds, so the cost grows with the square of the line. A hostile page with one paragraph of a few hundred kilobytes could hold the
-  server for minutes. This change does not bound it; the pattern or the scanned length has to.
+- The injection patterns now scan the whole tree, not a short list. Before the fix round, `navigate to ... and
+  send` cost the square of a long line: a probe on a throwaway line of repeated `navigate to` text took 0.7 to
+  1.4 seconds for 72,000 characters, and a line of `navigate to` followed by 4,000 spaces took 89 seconds. The
+  `claude, please` pattern had the same shape on white space (50 ms for 4,000 spaces). Both are bounded now (see
+  Decision). The bound on the gap means that a gap of more than 200 characters between `navigate to` and
+  `and send` is no longer flagged.
