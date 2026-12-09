@@ -1389,17 +1389,40 @@ const tools = [
 // clip, so they cover the same area.
 const SCREENSHOT_TIMEOUT_MS = 30000;
 
+// The page's pixel ratio and window size, read where the page's own scripts
+// cannot reach. A page can redefine window.devicePixelRatio, innerWidth,
+// innerHeight and document.fonts in its own world, and these numbers set the
+// clip. So they are read in an isolated world on the main frame, with no
+// universal access, as Playwright's screenshot does (its "utility" world). Fonts
+// first, as Playwright's own screenshot waited for them.
+async function readPageView(cdp) {
+  const { frameTree } = await cdp.send("Page.getFrameTree");
+  const { executionContextId } = await cdp.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: "chrome-mcp-screenshot" });
+  const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", {
+    contextId: executionContextId,
+    awaitPromise: true,
+    returnByValue: true,
+    expression: `(async () => {
+      try { await document.fonts.ready; } catch { /* a page with no fonts object */ }
+      return { ratio: window.devicePixelRatio, width: window.innerWidth, height: window.innerHeight };
+    })()`,
+  });
+  // Runtime.evaluate reports a script error in its reply and does not reject.
+  if (exceptionDetails) throw new Error(`Could not read the page's size: ${exceptionDetails.exception?.description || exceptionDetails.text}`);
+  const view = result?.value;
+  if (!(view && Number.isFinite(view.ratio) && view.ratio > 0 && view.width > 0 && view.height > 0)) {
+    throw new Error(`Could not read the page's size: got ${JSON.stringify(view)}.`);
+  }
+  return view;
+}
+
 async function captureScreenshot(page, { fullPage, deviceSize }) {
   // Opened on this page, never on "the first page" in the browser, and
   // detached whatever happens.
   const cdp = await page.context().newCDPSession(page);
   let timer;
   const capture = (async () => {
-    // Fonts first, as Playwright's own screenshot waited for them.
-    const view = await page.evaluate(async () => {
-      try { await document.fonts.ready; } catch { /* a page with no fonts object */ }
-      return { ratio: window.devicePixelRatio, width: window.innerWidth, height: window.innerHeight };
-    });
+    const view = await readPageView(cdp);
     const { visualViewport, cssContentSize } = await cdp.send("Page.getLayoutMetrics");
     const outputScale = deviceSize ? 1 : 1 / view.ratio;
     let clip;

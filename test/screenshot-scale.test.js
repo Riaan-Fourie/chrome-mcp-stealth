@@ -88,8 +88,19 @@ function colourNear(actual, expected, what) {
 }
 const RED = [204, 51, 51], GREEN = [51, 204, 51], BLUE = [51, 51, 204], YELLOW = [204, 204, 51], BOX = [51, 102, 153];
 
+// What a hostile page does to its own scripts (finding on #1381): it redefines
+// what they read. The server must not take the clip from any of it. "size" says
+// a ratio of 0.5 and a window of 1000x700 where the browser has 2 and 800x600
+// (mild on purpose: the unfixed code then makes a small wrong image, not a huge
+// capture request). "fonts" says the fonts never finish loading.
+const LIES = {
+  size: `lie(window, "devicePixelRatio", 0.5); lie(window, "innerWidth", 1000); lie(window, "innerHeight", 700);`,
+  fonts: `lie(document, "fonts", { ready: new Promise(() => {}) });`,
+};
+
 // The pages. /fixed fits the window and never scrolls. /tall?h=N scrolls and is
 // N CSS pixels high. /bands is 2400 high in four colour bands of 600.
+// /liar?lie=size|fonts is /fixed, or /tall when it has h=N, with the lies above.
 function startPages() {
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://pages.test");
@@ -103,6 +114,13 @@ function startPages() {
         return res.end(`<!doctype html><title>bands</title><body style="margin:0">
           <div style="height:600px;background:#c33"></div><div style="height:600px;background:#3c3"></div>
           <div style="height:600px;background:#33c"></div><div style="height:600px;background:#cc3"></div></body>`);
+      case "/liar": {
+        const scrolls = url.searchParams.has("h");
+        return res.end(`<!doctype html><html style="${scrolls ? "" : "overflow:hidden"}"><title>liar</title><body style="margin:0">
+          <script>const lie = (target, name, value) => Object.defineProperty(target, name, { get: () => value, configurable: true });
+          ${LIES[url.searchParams.get("lie")]}</script>
+          <div style="height:${scrolls ? height : 300}px;background:#369"></div></body></html>`);
+      }
       default:
         return res.end(`<!doctype html><title>tall-${height}</title><body style="margin:0">
           <div style="height:${height}px;background:linear-gradient(#369,#c63)"></div></body>`);
@@ -318,6 +336,55 @@ describe("chrome_screenshot size at page ratio 2", { skip: SKIP, timeout: 240000
       await cdp.detach().catch(() => {});
     }
   }));
+
+  // The page's own scripts see the lies below. The shot must still be the size
+  // the browser has: the ratio and the window size are read where the page's
+  // scripts cannot reach (ADR 0006). Each test first checks that the page does
+  // lie to its own scripts, so it cannot pass on a page that does not.
+  for (const lie of ["size", "fonts"]) {
+    const liar = (extra = "") => `/liar?lie=${lie}${extra}`;
+    const checkTheLie = async (s) => {
+      if (lie === "size") {
+        const seen = await s.pageNumbers();
+        assert.deepEqual([seen.ratio, seen.innerWidth, seen.innerHeight], [0.5, 1000, 700], "the page lies to its own scripts");
+      } else {
+        const state = await s.session.page.evaluate(() => new Promise((resolve) => {
+          let value = "pending";
+          document.fonts.ready.then(() => { value = "resolved"; });
+          setTimeout(() => resolve(value), 300);
+        }));
+        assert.equal(state, "pending", "the page's fonts never finish loading, to its own scripts");
+      }
+    };
+
+    test(`a page that lies about its ${lie} still gets a shot at the real size, and twice that with detail high`, () => rig.withSession(async (s) => {
+      await s.navigate("/fixed");
+      const real = await s.pageNumbers(); // the browser's own numbers, from a page that does not lie
+      assert.deepEqual([real.ratio, real.innerWidth, real.innerHeight], [2, 800, 600]);
+      await s.navigate(liar());
+      await checkTheLie(s);
+      const normal = await s.shot();
+      near(normal.width, real.innerWidth, 1, "default width");
+      near(normal.height, real.innerHeight, 1, "default height");
+      const high = await s.shot({ detail: "high" });
+      near(high.width, 2 * real.innerWidth, 2, "high width");
+      near(high.height, 2 * real.innerHeight, 2, "high height");
+    }));
+
+    test(`a page that lies about its ${lie} still gets a full-page shot of the whole page, at both sizes`, () => rig.withSession(async (s) => {
+      await s.navigate(liar("&h=2400"));
+      await checkTheLie(s);
+      const before = await s.pageNumbers(); // scroll size is not one of the lies
+      assert.equal(before.scrollHeight, 2400);
+      const normal = await s.shot({ fullPage: true });
+      near(normal.width, before.scrollWidth, 2, "default width");
+      near(normal.height, 2400, 2, "default height");
+      const after = await s.pageNumbers(); // the first full-page shot may hide the headless scrollbar
+      const high = await s.shot({ fullPage: true, detail: "high" });
+      near(high.width, 2 * after.scrollWidth, 2, "high width");
+      near(high.height, 2 * 2400, 2, "high height");
+    }));
+  }
 });
 
 describe("chrome_screenshot size at page ratio 1", { skip: SKIP, timeout: 240000 }, () => {
