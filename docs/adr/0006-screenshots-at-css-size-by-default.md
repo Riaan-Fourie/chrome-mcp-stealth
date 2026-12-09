@@ -38,6 +38,17 @@ scroll:
   clip scale differs: `1 / devicePixelRatio` for the default, `1` for `high`. Both sizes cover the same area by
   construction. The session is detached whatever the outcome, and a failed or empty capture is thrown, never
   returned as an image. A capture that takes more than 30 seconds fails, as Playwright's own screenshot did.
+- **The page ratio and the window size are read in an isolated world, never in the page's own.** A page can
+  redefine `window.devicePixelRatio`, `innerWidth`, `innerHeight` and `document.fonts` in its own world (found in
+  review: a ratio of 0.001 would become a clip scale of 1000). The capture makes an isolated world on the page's
+  main frame (`Page.createIsolatedWorld`, no universal access) and reads the three numbers there with
+  `Runtime.evaluate`, after `document.fonts.ready`. The page's scripts cannot reach that world. The same numbers as
+  before are read, so the sizes do not change. A result that is not a finite ratio above 0 and a width and height
+  above 0 is thrown as an error. Playwright's own screenshot reads the window size and `document.fonts.ready` in its isolated "utility" world for the same reason (`playwright-core/lib/server/screenshotter.js`).
+- **Why not `Page.getLayoutMetrics` alone:** it is not page-controlled, but it has no device pixel ratio (its
+  `zoom` is 1 at ratio 2, measured), and its CSS viewport leaves out the scrollbar (785 wide where `innerWidth`
+  is 800), so the default shot would change size on a page that scrolls. It still gives the scroll offset, the
+  pinch zoom and the content size, as before.
 - **Not used: `scale: "css"`** (does nothing here, see Context) and **`Emulation.setDeviceMetricsOverride`**
   (changes the page's own layout and ratio).
 - **Not kept from Playwright's route:** it hid the text caret with a style it put into the page and removed

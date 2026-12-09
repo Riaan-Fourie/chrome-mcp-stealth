@@ -9,6 +9,8 @@ Session log. One short entry per work session.
 - One route for both: `Page.captureScreenshot` through a CDP session on the session's current page, with
   `clip.scale` of `1 / devicePixelRatio` or `1`. `scale: "css"` was not used: it does nothing over `connectOverCDP`.
   ADR 0006.
+- Review fix: the page ratio and window size are read in an isolated world, so a page that redefines
+  `devicePixelRatio`, `innerWidth` or `innerHeight` cannot set the clip. A test page does that.
 - Tests: `test/screenshot-scale.test.js` (a throwaway headless browser at ratio 2 and 1; image size read from the
   PNG header, and pixel colours for scroll, tall pages and pinch zoom). `test/fixtures/browser.js` gives
   `startBrowser` an optional ratio and window size. Not deployed: new sessions pick it up after the merge.
