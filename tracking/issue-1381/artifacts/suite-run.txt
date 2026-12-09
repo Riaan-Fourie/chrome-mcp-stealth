@@ -31,5 +31,6 @@ new tests ran there, not skipped.
 
 On `20c182b` one of the two runs failed on `tab-owners` "criterion 2: a popup, and a popup of that popup, join the
 owner before their first request" (expected 2, actual 1): the same timing test that failed on the Mac. A rerun of that
-job with no change passed. `main` has had 3 green CI runs in a row, so this is a rare flake, not new with this
-change, but the cause was not investigated: it is outside this L5.
+job with no change passed. `main` had 3 green CI runs in a row. Nothing in this change touches popups or tab
+ownership, but whether it makes this flake more likely was not measured, and the cause was not investigated: it is
+outside this L5.
