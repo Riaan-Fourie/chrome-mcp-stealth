@@ -1389,8 +1389,9 @@ function takeMarksOff(key) {
 
 // Reads the page's tree, with hidden text and password values taken out. The
 // marks come off whatever happens. A page that goes away while the call runs
-// takes its marks with it, so a lost context is not a failure to clean up.
-// Every error that leaves this function says what chrome_snapshot was reading.
+// takes its marks with it, so a lost context is not a failure to clean up. An
+// error from the read itself says what chrome_snapshot was reading (see
+// snapshotFailure).
 async function readPageTree(page, selector) {
   const cdp = await page.context().newCDPSession(page);
   const key = `chromeMcpMarks${randomUUID().replaceAll("-", "")}`;
