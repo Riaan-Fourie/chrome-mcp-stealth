@@ -42,10 +42,10 @@ Additionally, all output is scanned for credential patterns (API keys, tokens, J
 | Tool | Purpose |
 |------|---------|
 | `chrome_set_mode` | Switch between stealth/fast mode |
-| `chrome_navigate` | Navigate to URL |
+| `chrome_navigate` | Navigate to URL; optional `waitFor` (selector to wait for) and `settleMs` (fixed pause) |
 | `chrome_snapshot` | Get sanitized accessibility tree |
 | `chrome_screenshot` | Take PNG screenshot at screen (CSS pixel) size; `detail: "high"` for device pixels; `fullPage` for the whole page |
-| `chrome_click` | Click element (Bezier mouse in stealth) |
+| `chrome_click` | Click element (Bezier mouse in stealth); optional `waitFor` and `settleMs`, as for `chrome_navigate` |
 | `chrome_type` | Type text (Gaussian delays in stealth) |
 | `chrome_tabs` | List/switch/create/close tabs |
 | `chrome_evaluate` | Run JS in page context (output redacted) |
@@ -121,6 +121,29 @@ The start line shows them all, for example `chrome-mcp: serving ... buffer cap 1
 blank idle 10 minutes, cap 5 tabs per session, disconnect after 5 minutes, state dir ...)`. The log has one line
 for each connect, disconnect, closed tab (reason and host only) and session end. See
 [ADR 0005](docs/adr/0005-every-agent-tab-has-an-owner-and-a-short-life.md).
+
+## Waiting inside a navigate or a click
+
+`chrome_navigate` and `chrome_click` take two optional arguments. With neither, a call behaves as it always did.
+
+- `waitFor`: a selector. After the navigation or the click, the call waits until the element is visible (the
+  same wait `chrome_wait` makes), then returns its usual lines plus `Found: <selector>`. If a click starts a
+  page load, the wait runs on the new page.
+- `settleMs`: a fixed pause in milliseconds, from 0 to 10000. A larger number is cut to 10000, and the result
+  says so.
+
+The order in one call is: the action (in stealth mode with its usual delays), then the wait for `waitFor`, then
+the `settleMs` pause, then the call reads the address and the title and builds its result. With both set, the
+pause starts once the element is visible.
+
+The wait gives up after 5000 ms. There is no timeout argument: for a longer wait, call `chrome_wait` with
+`timeout`. If the element is not visible by then, or `waitFor` is not a usable selector, the call returns an
+error result. Its text starts with the call's usual first line (`Navigated to <url>` or `Clicked: <selector>`),
+then names `waitFor` and the selector, and for a timeout says `timed out after 5000ms`. The navigation or click
+has already happened, so do not repeat it. No `settleMs` pause is paid after a failure. The server never re-runs
+such a call, whatever the text says. A wrong kind of value (an empty or non-string `waitFor`, a `settleMs` that
+is negative or not a number) is refused before the action runs, and the error names the argument. A blocked
+domain, a Teams refusal and a click with no tab return as before, without waiting.
 
 ## Microsoft Teams block
 
