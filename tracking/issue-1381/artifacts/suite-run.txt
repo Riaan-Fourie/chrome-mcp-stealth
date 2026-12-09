@@ -25,5 +25,11 @@ The same file in a scratch worktree of the unchanged `origin/main`, three times:
 
 ## In CI (GitHub Actions, ubuntu, Node 22)
 
-The `test` job passed on every pushed head so far. On `ba05941`: 228 tests, 225 pass, 0 fail, 3 skipped (the two that
-need the Chrome on 9222, and one that needs the Jarvis launcher script). The 18 new tests ran there, not skipped.
+The `test` job passed on the heads 142b2ec and ba05941, each on push and on pull request. On `ba05941`: 228 tests, 225
+pass, 0 fail, 3 skipped (the two that need the Chrome on 9222, and one that needs the Jarvis launcher script). The 18
+new tests ran there, not skipped.
+
+On `20c182b` one of the two runs failed on `tab-owners` "criterion 2: a popup, and a popup of that popup, join the
+owner before their first request" (expected 2, actual 1): the same timing test that failed on the Mac. A rerun of that
+job with no change passed. `main` has had 3 green CI runs in a row, so this is a rare flake, not new with this
+change, but the cause was not investigated: it is outside this L5.
