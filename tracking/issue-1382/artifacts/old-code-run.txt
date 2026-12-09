@@ -7,6 +7,8 @@ The copy's index.js is byte-identical to `git show origin/main:index.js` (md5 e5
 Criteria 1-3, 5-13 and 17 must fail on the old code; 4, 14, 15, 16 and 19-21 may pass.
 Criterion 4 fails here only because its test also asserts the Found line, which the old code never writes.
 The two tests with no criterion number are the re-run guard (scope pin 4, ADR 0007).
+Criterion 7 runs its navigate half and its click half at once, and the navigate half is the one reported below.
+The click half was also run alone on the same old copy (the test with the navigate half cut out): it fails too.
 
 Result lines:
   ✖ criterion 1: navigate with waitFor returns once the late element is visible, with a Found line; without it the element is still missing (162.845875ms)

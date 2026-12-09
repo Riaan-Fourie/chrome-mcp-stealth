@@ -39,7 +39,8 @@ lead's code review and the L4 witness take it from here.
 
 ## What I did not see
 
-- **CI on the final head.** See the last line of this file, filled in after the push.
+- **CI on the final head.** Not recorded in this file, because every push changes it. It is in the PR's checks and
+  in the report to the tech lead. The `witness declared` check is red by design until the L4 witness.
 - **Headed Chrome, or the shared server.** Never touched, as the constraints say. They keep the old behaviour until a
   session starts after the merge. The L4 witness should run `chrome_navigate` with `waitFor` in a new session.
 - **Stealth mode on a stealth-only domain.** The stealth test runs in headless Chromium on a local page. It shows
