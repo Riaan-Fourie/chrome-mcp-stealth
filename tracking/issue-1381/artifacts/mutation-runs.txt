@@ -1,0 +1,55 @@
+# Mutation runs: can each test fail for the right reason
+
+Eight one-line changes to the capture code in `index.js`, each applied to a scratch copy of the branch's index.js
+(never to the branch) and run against `test/screenshot-scale.test.js` (18 tests). Every change is caught by at
+least one test. An earlier version of the tests (size checks only) let M4, M5 and M7 survive; the pixel checks
+were added for them.
+
+Command per change: CDP_ENDPOINT=http://127.0.0.1:9 node --test --test-concurrency=1 test/screenshot-scale.test.js
+
+M1 default clip scale is 1, not 1 / ratio
+M2 detail high is also divided by the ratio
+M3 the capture is of the first real page in the browser, not the session's page
+M4 the clip ignores the scroll offset
+M5 the clip ignores the pinch zoom
+M6 detail is not validated
+M7 a full-page shot is not taken beyond the viewport
+M8 the full-page clip is the viewport size
+
+---- results ----
+M1 default shot not divided by the ratio: pass 11, fail 7
+    FAILED: criterion 1: the default shot is innerWidth by innerHeight (fast mode)
+    FAILED: criterion 1: the default shot is innerWidth by innerHeight (stealth mode)
+    FAILED: criterion 2: a default full-page shot is the page's CSS width and full CSS height
+    FAILED: criterion 5: detail high with fullPage covers the same area as the default, at twice the size
+    FAILED: criterion 7: a full-page shot is of the session's tab (its page 3000 high, the unowned tab 1000)
+    FAILED: criterion 7: a full-page shot is of the session's tab (its page 1000 high, the unowned tab 3000)
+    FAILED: a pinch-zoomed page still gives innerWidth by innerHeight, and twice that with detail high
+M2 detail high also divided by the ratio: pass 13, fail 5
+    FAILED: criterion 4: detail high is twice innerWidth by twice innerHeight
+    FAILED: criterion 5: detail high with fullPage covers the same area as the default, at twice the size
+    FAILED: criterion 7: a full-page shot is of the session's tab (its page 3000 high, the unowned tab 1000)
+    FAILED: criterion 7: a full-page shot is of the session's tab (its page 1000 high, the unowned tab 3000)
+    FAILED: a pinch-zoomed page still gives innerWidth by innerHeight, and twice that with detail high
+M3 capture of the first real page, not the session's: pass 16, fail 2
+    FAILED: criterion 7: a full-page shot is of the session's tab (its page 3000 high, the unowned tab 1000)
+    FAILED: criterion 7: a full-page shot is of the session's tab (its page 1000 high, the unowned tab 3000)
+M4 clip ignores the scroll offset: pass 17, fail 1
+    FAILED: a scrolled page's shot shows the scrolled area, not the top
+M5 clip ignores the pinch zoom: pass 17, fail 1
+    FAILED: a pinch-zoomed page still gives innerWidth by innerHeight, and twice that with detail high
+M6 detail not validated: pass 14, fail 4
+    FAILED: criterion 6: detail "low" is an error that names detail and "high"
+    FAILED: criterion 6: detail "HIGH" is an error that names detail and "high"
+    FAILED: criterion 6: detail "" is an error that names detail and "high"
+    FAILED: criterion 6: detail 1 is an error that names detail and "high"
+M7 full page never captured beyond the viewport: pass 16, fail 2
+    FAILED: a full-page shot holds the whole page, all four bands (default)
+    FAILED: a full-page shot holds the whole page, all four bands (detail high)
+M8 full-page clip is the viewport size: pass 12, fail 6
+    FAILED: criterion 2: a default full-page shot is the page's CSS width and full CSS height
+    FAILED: criterion 5: detail high with fullPage covers the same area as the default, at twice the size
+    FAILED: criterion 7: a full-page shot is of the session's tab (its page 3000 high, the unowned tab 1000)
+    FAILED: criterion 7: a full-page shot is of the session's tab (its page 1000 high, the unowned tab 3000)
+    FAILED: a full-page shot holds the whole page, all four bands (default)
+    FAILED: a full-page shot holds the whole page, all four bands (detail high)

@@ -1,0 +1,36 @@
+# Criterion 11: the whole suite
+
+Command on the Mac: CDP_ENDPOINT=http://127.0.0.1:9 npm test (never the Chrome on 9222).
+
+## On the Mac (headless Chromium from the Playwright cache)
+
+Six full runs. The Mac was under heavy load from other work for the later ones (load average 45 to 107 on this
+machine). Every failure is a timing test in `teams-setting`, `teams`, `tab-owners` or `tab-lifecycle`. None is in
+`test/screenshot-scale.test.js`, which passed in all six runs, and none of those tests takes a screenshot.
+
+| Run | Head | Tests | Pass | Fail | Skipped | Failing tests |
+|-----|------|-------|------|------|---------|---------------|
+| 1 | 9f3b986 | 226 | 223 | 1 | 2 | teams-setting: "http, invalid JSON" (EADDRINUSE on a random port in 33000-33999) |
+| 2 | 9f3b986 | 226 | 224 | 0 | 2 | none, green |
+| 3 | 142b2ec | 228 | 225 | 1 | 2 | teams: "clicking a link to Teams in the session's tab does not load Teams" |
+| 4 | 142b2ec | 228 | 225 | 1 | 2 | teams: "a redirect to Teams in the session's tab is blocked before Teams loads" |
+| 5 | 142b2ec | 228 | 224 | 2 | 2 | tab-owners: "criterion 2: a popup, and a popup of that popup, join the owner"; teams: "clicking a link to Teams..." |
+| 6 | 142b2ec | 228 | 223 | 3 | 2 | tab-lifecycle: "criteria 12, 13 and 16, on the server's own minute check"; tab-owners: "criterion 2: a popup..."; teams: "a redirect to Teams..." |
+
+The two skipped tests are in `test/http.test.js` and need the Chrome on 9222, which this work never uses.
+
+The flake is not from this change. `test/teams.test.js` alone, three times, on this branch: 1 fail, 0 fail, 1 fail.
+The same file in a scratch worktree of the unchanged `origin/main`, three times: 1 fail, 0 fail, 0 fail.
+`test/teams-setting.test.js` alone, three times on this branch: 0 fail each time.
+
+## In CI (GitHub Actions, ubuntu, Node 22)
+
+The `test` job passed on the heads 142b2ec and ba05941, each on push and on pull request. On `ba05941`: 228 tests, 225
+pass, 0 fail, 3 skipped (the two that need the Chrome on 9222, and one that needs the Jarvis launcher script). The 18
+new tests ran there, not skipped.
+
+On `20c182b` one of the two runs failed on `tab-owners` "criterion 2: a popup, and a popup of that popup, join the
+owner before their first request" (expected 2, actual 1): the same timing test that failed on the Mac. A rerun of that
+job with no change passed. `main` had 3 green CI runs in a row. Nothing in this change touches popups or tab
+ownership, but whether it makes this flake more likely was not measured, and the cause was not investigated: it is
+outside this L5.
