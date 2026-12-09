@@ -1,0 +1,123 @@
+# Fix round 1 (review finding: page-controlled values in the clip)
+
+## What the probe showed (9 Dec 2026, throwaway headless Chromium, 800x600 window, a page that redefines the values)
+
+A page that runs `Object.defineProperty(window, "devicePixelRatio", { get: () => 0.001 })`, the same for
+`innerWidth` (99999) and `innerHeight` (-5), and gives `document.fonts` a `ready` promise that never resolves.
+
+    page.evaluate (the page's own world), the version reviewed:  { r: 0.001, w: 99999, h: -5 }
+    Runtime.evaluate in an isolated world on the same page:     { r: 2, w: 800, h: 600 }   (browser at ratio 2)
+                                                                { r: 1, w: 800, h: 600 }   (browser at ratio 1)
+
+The isolated world also finished `await document.fonts.ready` on that page. So the finding was real, and the
+isolated world is out of the page's reach.
+
+`Page.getLayoutMetrics` on the same pages (ratio 2, a page 2400 CSS pixels tall with a scrollbar):
+
+    visualViewport.zoom = 1 (not 2: no device pixel ratio in it)
+    cssVisualViewport.clientWidth = 785, cssLayoutViewport.clientWidth = 785 (innerWidth is 800: the scrollbar is left out)
+    cssContentSize = 785 x 2400
+
+So it was not used for the ratio or the window size: no ratio, and its viewport width would shrink the default shot
+by the scrollbar width on a page that scrolls. It is still used for scroll offset, pinch zoom and content size.
+
+## The four new tests against the reviewed head's index.js (main-world page.evaluate)
+
+Command, in a scratch copy holding this branch's tests and the index.js of e2eb265:
+
+    CDP_ENDPOINT=http://127.0.0.1:9 node --test --test-concurrency=1 --test-name-pattern="lies about" test/screenshot-scale.test.js
+
+Result: 4 tests, 0 pass, 4 fail. The "size" lie (ratio 0.5, window 1000x700) gives a 4000 px wide default shot where
+800 is right, and 3140 where 785 is right on the full-page shot. The "fonts" lie makes both calls fail after the
+30 s capture timeout. Paths are shortened to <old-read>.
+
+▶ chrome_screenshot size at page ratio 2
+  ✖ a page that lies about its size still gets a shot at the real size, and twice that with detail high (676.528333ms)
+  ✖ a page that lies about its size still gets a full-page shot of the whole page, at both sizes (902.326625ms)
+  ✖ a page that lies about its fonts still gets a shot at the real size, and twice that with detail high (30532.25375ms)
+  ✖ a page that lies about its fonts still gets a full-page shot of the whole page, at both sizes (30649.734416ms)
+✖ chrome_screenshot size at page ratio 2 (68283.798333ms)
+ℹ tests 4
+ℹ suites 1
+ℹ pass 0
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 69405.557375
+
+✖ failing tests:
+
+test at <old-read>/test/screenshot-scale.test.js:360:5
+✖ a page that lies about its size still gets a shot at the real size, and twice that with detail high (676.528333ms)
+  AssertionError [ERR_ASSERTION]: default width: got 4000, expected 800 (within 1)
+      at near (<old-read>/test/screenshot-scale.test.js:41:10)
+      at <old-read>/test/screenshot-scale.test.js:367:7
+      at async Object.withSession (<old-read>/test/screenshot-scale.test.js:177:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Promise.all (index 16)
+      at async Suite.run (node:internal/test_runner/test:1535:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+
+test at <old-read>/test/screenshot-scale.test.js:374:5
+✖ a page that lies about its size still gets a full-page shot of the whole page, at both sizes (902.326625ms)
+  AssertionError [ERR_ASSERTION]: default width: got 3140, expected 785 (within 2)
+      at near (<old-read>/test/screenshot-scale.test.js:41:10)
+      at <old-read>/test/screenshot-scale.test.js:380:7
+      at async Object.withSession (<old-read>/test/screenshot-scale.test.js:177:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+
+test at <old-read>/test/screenshot-scale.test.js:360:5
+✖ a page that lies about its fonts still gets a shot at the real size, and twice that with detail high (30532.25375ms)
+  AssertionError [ERR_ASSERTION]: chrome_screenshot {} failed: Error: Screenshot timed out after 30 s.
+      at s.shot (<old-read>/test/screenshot-scale.test.js:165:14)
+      at async <old-read>/test/screenshot-scale.test.js:366:22
+      at async Object.withSession (<old-read>/test/screenshot-scale.test.js:177:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+
+test at <old-read>/test/screenshot-scale.test.js:374:5
+✖ a page that lies about its fonts still gets a full-page shot of the whole page, at both sizes (30649.734416ms)
+  AssertionError [ERR_ASSERTION]: chrome_screenshot {"fullPage":true} failed: Error: Screenshot timed out after 30 s.
+      at s.shot (<old-read>/test/screenshot-scale.test.js:165:14)
+      at async <old-read>/test/screenshot-scale.test.js:379:22
+      at async Object.withSession (<old-read>/test/screenshot-scale.test.js:177:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+
+## The same four tests, and the whole file, on the fixed head
+
+    CDP_ENDPOINT=http://127.0.0.1:9 node --test --test-concurrency=1 test/screenshot-scale.test.js
+
+Result: 22 tests, 22 pass, 0 fail. The four new tests take under one second each. The scroll, pinch-zoom, four-band and
+criterion 1 to 9 tests pass with the same sizes as before the change, so the isolated-world read gives the same
+numbers as the page's own did.
+
+## One world per page, not one per shot
+
+A probe took five CDP sessions on one page, each calling `Page.createIsolatedWorld` with the same `worldName`, with a
+watcher session that had `Runtime.enable` on. The watcher saw one context named `chrome-mcp-screenshot` after the five
+calls, not five. So a long session that takes many shots does not pile up contexts in the page.
+
+## Criterion 11, the whole suite on the fixed head (f3e8774)
+
+    CDP_ENDPOINT=http://127.0.0.1:9 npm test
+
+    ℹ tests 232
+    ℹ suites 42
+    ℹ pass 230
+    ℹ fail 0
+    ℹ cancelled 0
+    ℹ skipped 2
+    ℹ duration_ms 188762
+
+One run, green, exit 0. The two skipped tests need the Chrome on 9222, which this work never uses.
+
+## Not tested
+
+The branch that throws when the read is not a finite ratio above 0 with a positive width and height, or when
+`Runtime.evaluate` reports an exception, is not reached by any test. A page cannot reach it any more (the read is in an
+isolated world), so a test would have to fake the browser's reply. A page that really is millions of CSS pixels tall
+still asks Chrome for a huge full-page capture, as it did through Playwright's `fullPage`. That was not tested: it
+could take gigabytes on the Mac.
