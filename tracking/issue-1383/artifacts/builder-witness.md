@@ -50,7 +50,7 @@ review and the L4 witness take it from here.
    a throwaway headless browser. 5 elements were marked, all hidden on the page; no visible text was lost; the page was the
    same before and after; the snapshot took 60 to 96 ms.
 9. **Two measurements of risk** (`scan-timing.txt`, `large-page-timing.txt`): see "Concerns" in the report. The scan of a long
-   line is quadratic for one pattern; a page of 160,000 elements takes up to about 4.3 s of the 5 s.
+   line was quadratic for one pattern (fixed in fix round 1, at the end of this file); a page of 160,000 elements takes up to about 4.3 s of the 5 s.
 
 ## What I did not see
 
@@ -63,13 +63,15 @@ review and the L4 witness take it from here.
   such a page. This needs the tech lead's decision, not a test.
 - **A page whose main thread is frozen.** The 5 s limit and the cleanup are written for it (the unmark is queued behind the mark
   and the session stays attached if it does not finish), but no test freezes a page.
-- **Concurrent snapshots of one tab from two sessions.** One session's unmark can land inside the other's snapshot.
+- **Concurrent snapshots of one tab from two sessions.** One session's unmark could land inside the other's snapshot. Fixed in fix
+  round 1 for calls on one page object (a queue per page); a test fires four calls from one session, none from two sessions.
 - **Iframes and off-screen text.** Out of this L5 (scope pin 13). Neither is changed here.
 
 ## Readings and one change of wording
 
 - Scope pin 5 says to scan all of the redacted text. I did, and that is what exposes the long-line cost. I did not bound it:
-  the pin is a reading the tech lead made, and the bound (a shorter scan, or a bounded pattern) is a design choice.
+  the pin is a reading the tech lead made, and the bound (a shorter scan, or a bounded pattern) is a design choice. The tech lead
+  ruled in the review: bound the patterns. Fix round 1 did.
 - A password field is left out of the tree, not shown with an empty value: setting its value to empty would clear the browser's
   autofill mark, which is a lasting change. The label next to it still shows.
 - Criteria 11 and 16 are stricter than their text: each also checks that the text around the secret is in the result, so the
@@ -78,3 +80,35 @@ review and the L4 witness take it from here.
   their own size loses those children. A native checkbox hidden with `opacity: 0` behind a styled label loses its checked state.
   ADR 0008 lists both.
 - The 5,000 ms limit is the `WAIT_FOR_TIMEOUT_MS` constant #1382 defined. There is no second constant.
+
+## Fix round 1 (after the review of a5790c4)
+
+Findings fixed: Important 1 (two snapshots of one tab at once), Important 2 (the injection scan on a very long line), Minor 1 (a
+read that loses its limit while its world is being made), Minor 5 (docs said one 5,000 ms limit covers the whole call), and the
+two ADR consequences the tech lead asked for (the mark on stealth-only domains; a page's `MutationObserver` stripping the marks).
+
+1. **Concurrent snapshots.** `readPageTree` keeps a queue per page (`WeakMap` from the page to the tail of the chain). New test
+   "snapshots of one tab at the same time never show the password value": four calls together on the login page (no selector,
+   `#login`, none, `form`), two rounds, each held back by a different amount so the last one reads after the first call's marks
+   are off. Passes on the branch; fails with the queue removed (the password value is in a result).
+2. **Cancelled read.** A `cancelled` flag is set when the race is lost, before cleanup looks at the world, and the read checks it
+   before it creates the world and before it sends the marks. New test "a read that loses its time limit while its world is
+   still being made leaves no mark behind": the reply that makes the world is held back to 5.3 s and the detach is slowed by 1 s,
+   so the reply lands while the session is attached. Passes on the branch; fails with either check removed, and with the flag
+   never set.
+3. **The scan.** `navigate to ... and send` now has a gap of 5 to 200 characters that starts and ends with a character that is not
+   white space. `claude, please` is `\s*(?:,\s*)?` instead of `\s*,?\s*` (same matches). Probe before the fix: `navigate to` and
+   4,000 spaces took 89 s (a worse shape than the one the review measured); `claude` and 4,000 spaces took 50 ms. After: see
+   `scan-timing.txt`, 700 KB lines take 5 to 45 ms. Every other pattern in the list was probed on 12 shapes at 200 KB; none took
+   more than 5 ms. New tests: seven long lines of about 600 KB each (under 1 s, no warning), one test that times every pattern of
+   the list on repeated shapes in a worker thread, one that checks the rewritten patterns still flag their phrases, and one
+   page with a 480 KB line through `chrome_snapshot`. Each fails (the worker stops the scan and names the pattern) with the
+   old pattern put back.
+4. **Docs.** README, ARCHITECTURE, PROGRESS and ADR 0008 now say: the read has a 5,000 ms limit, taking the marks off has a second
+   one, redaction and the scan have none; snapshots of a page take turns and the limits count from the start of a turn; and the
+   two consequences above.
+5. **The suite**: `CDP_ENDPOINT=http://127.0.0.1:9 npm test` on the branch head `e48b5ae`: 280 tests, 278 pass, 0 fail, 2 skipped
+   (the two that need Chrome on the agent port), about 230 s (`full-suite-fix-round-1.txt`). The Mac's load average was 12 to 20.
+
+Not seen: two sessions on one tab (the queue is keyed by the page object, which one browser connection shares; no test uses two
+sessions), a frozen page, and a page whose script strips the marks as they are set (the ADR records it as a bounded bypass).

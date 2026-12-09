@@ -60,8 +60,8 @@ the protection stays and that the mechanism is the builder's, with no lasting ma
   and records nothing for it, and the first call's cleanup then takes the mark off while the second call is still
   reading: the second result holds a password value and hidden text. So `readPageTree` keeps a queue per page (a
   `WeakMap` from the page to the tail of its chain), and a call starts its read when the one before it has
-  finished, marks off included. The page object is shared by every session, so the queue also covers two sessions
-  on one tab. The limits above count from the start of a call's turn, not from the moment it was made. A snapshot
+  finished, marks off included. The page object is shared by every session (one browser connection), so the queue should also
+  cover two sessions on one tab. No test uses two sessions. The limits above count from the start of a call's turn, not from the moment it was made. A snapshot
   that waits behind another takes longer than 5,000 ms in total, and a hung page makes a queue of snapshots wait
   one after another (each is bounded by its own two limits). A count of marks per element, kept in the isolated
   world, would let snapshots run together. It was left out: it depends on the browser handing every call the same

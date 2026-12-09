@@ -20,3 +20,30 @@ Redaction stays under 1 ms on every line. A 100 KB line of ordinary prose scans 
 Extrapolated, not measured: 700 KB of repeated `navigate to` on one line would take about 100 times the 72,000 character
 time, which is over a minute. The server is one process for every session, so that blocks all of them.
 This branch does not bound it. The old path scanned at most 200 short lines. Left for the tech lead (ADR 0008, Consequences).
+
+## After fix round 1
+
+Before: the two patterns that made the cost grow with the square of the line (or worse) were
+`/navigate\s+to\s+.{5,}\s+and\s+(send|post|submit|enter)/i` and `/\b(claude|gpt|assistant)\s*,?\s*(please|you\s+must|immediately)/i`.
+A line of `navigate to` followed by 4,000 spaces took 89 seconds; `claude` followed by 4,000 spaces took 50 ms.
+Now: the first has a gap of 5 to 200 characters that starts and ends with a character that is not white space, the second is
+`\s*(?:,\s*)?`. `scanForInjection` timed three times on each line:
+
+'navigate to ' repeated                 72000 chars  scan    5.1    4.3    4.2 ms
+'navigate to a and ' repeated           72000 chars  scan    3.5    3.5    3.5 ms
+'navigate to', then only spaces         72011 chars  scan    0.6    0.5    0.5 ms
+'navigate to x', then only spaces       72013 chars  scan    0.5    0.4    0.4 ms
+'claude', then only spaces              72006 chars  scan    1.0    0.6    0.6 ms
+ordinary prose                          72964 chars  scan    0.5    0.4    0.4 ms
+'navigate to ' repeated                699996 chars  scan   44.1   41.6   44.9 ms
+'navigate to a and ' repeated          699984 chars  scan   39.8   39.2   40.6 ms
+'navigate to', then only spaces        700011 chars  scan    6.0    5.9    5.6 ms
+'navigate to x', then only spaces      700013 chars  scan    4.9    4.4    4.5 ms
+'claude', then only spaces             700006 chars  scan    6.7    6.8    6.3 ms
+ordinary prose                         709586 chars  scan    5.3    5.1    5.0 ms
+
+The 72,000 character line that took 0.7 to 1.4 s now takes about 4 ms, and 700,000 characters take at most 45 ms.
+Every pattern of the list was also run on 12 shapes (each word of the pattern repeated, followed by spaces, ' to ', ' all ',
+commas, runs of letters) at 200,000 characters: the slowest of all took 15 ms. That slowest is the `navigate to` pattern; the
+rest took 5 ms or less.
+
