@@ -47,7 +47,7 @@ Paths are shortened to <repo> and <old-main>.
 
 ✖ failing tests:
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:188:5
+test at <old-main>/test/screenshot-scale.test.js:188:5
 ✖ criterion 1: the default shot is innerWidth by innerHeight (fast mode) (609.029542ms)
   AssertionError [ERR_ASSERTION]: image width: got 1600, expected 800 (within 1)
       at near (<old-main>/test/screenshot-scale.test.js:41:10)
@@ -65,7 +65,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:188:5
+test at <old-main>/test/screenshot-scale.test.js:188:5
 ✖ criterion 1: the default shot is innerWidth by innerHeight (stealth mode) (961.02875ms)
   AssertionError [ERR_ASSERTION]: image width: got 1600, expected 800 (within 1)
       at near (<old-main>/test/screenshot-scale.test.js:41:10)
@@ -81,7 +81,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:199:3
+test at <old-main>/test/screenshot-scale.test.js:199:3
 ✖ criterion 2: a default full-page shot is the page's CSS width and full CSS height (1737.892208ms)
   AssertionError [ERR_ASSERTION]: image width: got 1570, expected 785 (within 2)
       at near (<old-main>/test/screenshot-scale.test.js:41:10)
@@ -97,7 +97,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:218:3
+test at <old-main>/test/screenshot-scale.test.js:218:3
 ✖ criterion 5: detail high with fullPage covers the same area as the default, at twice the size (871.907375ms)
   AssertionError [ERR_ASSERTION]: high width against twice the default width: got 1600, expected 3200 (within 2)
       at near (<old-main>/test/screenshot-scale.test.js:41:10)
@@ -113,7 +113,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:235:5
+test at <old-main>/test/screenshot-scale.test.js:235:5
 ✖ criterion 6: detail "low" is an error that names detail and "high" (205.066375ms)
   AssertionError [ERR_ASSERTION]: the result is flagged as an error
   + actual - expected
@@ -133,7 +133,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:235:5
+test at <old-main>/test/screenshot-scale.test.js:235:5
 ✖ criterion 6: detail "HIGH" is an error that names detail and "high" (202.451ms)
   AssertionError [ERR_ASSERTION]: the result is flagged as an error
   + actual - expected
@@ -153,7 +153,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:235:5
+test at <old-main>/test/screenshot-scale.test.js:235:5
 ✖ criterion 6: detail "" is an error that names detail and "high" (198.398ms)
   AssertionError [ERR_ASSERTION]: the result is flagged as an error
   + actual - expected
@@ -173,7 +173,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:235:5
+test at <old-main>/test/screenshot-scale.test.js:235:5
 ✖ criterion 6: detail 1 is an error that names detail and "high" (172.209666ms)
   AssertionError [ERR_ASSERTION]: the result is flagged as an error
   + actual - expected
@@ -193,7 +193,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:249:5
+test at <old-main>/test/screenshot-scale.test.js:249:5
 ✖ criterion 7: a full-page shot is of the session's tab (its page 3000 high, the unowned tab 1000) (707.845792ms)
   AssertionError [ERR_ASSERTION]: default image height is the session's page: got 6000, expected 3000 (within 2)
       at near (<old-main>/test/screenshot-scale.test.js:41:10)
@@ -209,7 +209,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:249:5
+test at <old-main>/test/screenshot-scale.test.js:249:5
 ✖ criterion 7: a full-page shot is of the session's tab (its page 1000 high, the unowned tab 3000) (337.634708ms)
   AssertionError [ERR_ASSERTION]: default image height is the session's page: got 2000, expected 1000 (within 2)
       at near (<old-main>/test/screenshot-scale.test.js:41:10)
@@ -225,7 +225,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:302:3
+test at <old-main>/test/screenshot-scale.test.js:302:3
 ✖ a pinch-zoomed page still gives innerWidth by innerHeight, and twice that with detail high (273.493ms)
   AssertionError [ERR_ASSERTION]: default width: got 1600, expected 800 (within 1)
       at near (<old-main>/test/screenshot-scale.test.js:41:10)
@@ -241,7 +241,7 @@ test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test
     diff: 'simple'
   }
 
-test at claude-501/s/014819706020/scratchpad/old-main/test/screenshot-scale.test.js:356:3
+test at <old-main>/test/screenshot-scale.test.js:356:3
 ✖ criterion 9: fullPage is unchanged, detail is optional and allows only high, the description says when (3.431584ms)
   AssertionError [ERR_ASSERTION]: detail is in the schema
       at TestContext.<anonymous> (<old-main>/test/screenshot-scale.test.js:361:12)
