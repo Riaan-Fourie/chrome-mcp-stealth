@@ -389,6 +389,39 @@ describe("chrome_screenshot size at page ratio 2", { skip: SKIP, timeout: 240000
       near(high.height, 2 * 2400, 2, "high height");
     }));
   }
+
+  // DIAGNOSTIC, TEMPORARY (to be removed): where does the fonts-lie full-page shot hang in CI?
+  for (const path of ["/liar?lie=fonts&h=2400", "/liar?lie=size&h=2400", "/tall?h=2400"]) {
+    test(`ZZ diagnostic ${path}`, () => rig.withSession(async (s) => {
+      const lines = [];
+      const timed = async (label, promise) => {
+        const t = Date.now();
+        const result = await Promise.race([promise.then((v) => ({ v }), (e) => ({ e })), new Promise((r) => setTimeout(() => r({ timeout: true }), 20000))]);
+        lines.push(`${label}: ${result.timeout ? "TIMEOUT 20 s" : result.e ? "ERROR " + String(result.e.message).split("\n")[0] : "ok"} ${Date.now() - t} ms`);
+        return result.v;
+      };
+      lines.push("browser: " + JSON.stringify(await (await fetch(`${rig.browser.endpoint}/json/version`)).json().then((j) => j.Browser)));
+      await s.navigate(path);
+      lines.push("main world: " + JSON.stringify(await s.session.page.evaluate(() => ({ vis: document.visibilityState, focus: document.hasFocus(), ready: document.readyState }))));
+      const cdp = await s.session.page.context().newCDPSession(s.session.page);
+      try {
+        for (const round of [1, 2]) {
+          const tree = await timed(`r${round} getFrameTree`, cdp.send("Page.getFrameTree"));
+          const world = await timed(`r${round} createIsolatedWorld`, cdp.send("Page.createIsolatedWorld", { frameId: tree.frameTree.frame.id, worldName: "chrome-mcp-screenshot" }));
+          lines.push(`r${round} context id ${world?.executionContextId}`);
+          const read = await timed(`r${round} fonts.ready + sizes in isolated world`, cdp.send("Runtime.evaluate", { contextId: world.executionContextId, awaitPromise: true, returnByValue: true, expression: "(async () => { await document.fonts.ready; return { ratio: window.devicePixelRatio, width: window.innerWidth, height: window.innerHeight }; })()" }));
+          lines.push(`r${round} read ${JSON.stringify(read?.result?.value)}`);
+          const metrics = await timed(`r${round} getLayoutMetrics`, cdp.send("Page.getLayoutMetrics"));
+          const size = metrics?.cssContentSize;
+          for (const scale of [0.5, 1]) {
+            const shot = await timed(`r${round} captureScreenshot full page scale ${scale}`, cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height: size.height, scale } }));
+            lines.push(`r${round} scale ${scale} -> ${shot?.data ? Buffer.from(shot.data, "base64").readUInt32BE(16) + "x" + Buffer.from(shot.data, "base64").readUInt32BE(20) : "no data"}`);
+          }
+        }
+      } finally { await cdp.detach().catch(() => {}); }
+      assert.fail("\n" + lines.join("\n"));
+    }));
+  }
 });
 
 describe("chrome_screenshot size at page ratio 1", { skip: SKIP, timeout: 240000 }, () => {
