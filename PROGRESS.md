@@ -13,6 +13,8 @@ Session log. One short entry per work session.
 - Hidden text (`opacity: 0`, `font-size: 0`, a zero-size box) and password values are taken out with a temporary
   `aria-hidden`, set from an isolated world and removed in a `finally` (ADR 0008).
 - A page cannot close the `EXTERNAL_CONTENT` block early: a closing tag in its text is escaped.
+- Known, not fixed here: the injection scan now reads the whole tree, and the `navigate to ... and send` pattern costs
+  the square of a very long line (72,000 characters of repeated `navigate to` took 0.7 to 1.4 s). See ADR 0008.
 - Tests: `test/snapshot-tree.test.js` (a throwaway headless browser and a local issue-shaped page). Not deployed:
   new sessions pick it up after the merge.
 

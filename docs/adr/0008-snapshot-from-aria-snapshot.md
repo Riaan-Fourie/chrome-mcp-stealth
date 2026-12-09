@@ -63,7 +63,10 @@ the protection stays and that the mechanism is the builder's, with no lasting ma
   path as well.
 - A page that watches its own attributes (a `MutationObserver`) sees `aria-hidden` set and removed during a
   snapshot, but only when something on it was hidden. The page can read nothing from the isolated world.
-- A zero-size box that holds visible overflow is left out, as before. Text moved off screen, text inside an
-  iframe and a closed `<details>` are not changed by this: Playwright decides, as it does for any tree.
-- The injection patterns now scan the whole tree, not a short list. A pattern that backtracks badly on a very long
-  line costs more than it did.
+- A zero-size box that holds visible overflow is left out, as before. Text moved off screen is not stripped (it
+  never was), and the content of an iframe is not in the tree: Playwright shows only the frame.
+- The injection patterns now scan the whole tree, not a short list. One pattern, `navigate to ... and send`,
+  backtracks badly on a very long line with many `navigate to` in it. A probe on a throwaway line of repeated
+  `navigate to` text (two runs): 18,000 characters took about 50 ms, 36,000 took 175 to 250 ms and 72,000 took 0.7
+  to 1.4 seconds, so the cost grows with the square of the line. A hostile page with one paragraph of a few hundred kilobytes could hold the
+  server for minutes. This change does not bound it; the pattern or the scanned length has to.
