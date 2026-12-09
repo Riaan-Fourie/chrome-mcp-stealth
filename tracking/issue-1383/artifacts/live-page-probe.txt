@@ -1,0 +1,21 @@
+# One read-only look at a real public page
+
+Not part of the criteria (the live check on a real issue page is the L4 witness's). A throwaway headless Chromium on its
+own profile and port, no host rules, loaded one public page of this repository (its own draft pull request page, whose
+address came from `gh pr create`), anonymous. Then chrome_snapshot through the server's own functions. Nothing was written
+to the page or to GitHub. It checks that the hidden-text rules do not take out visible content on a page from the real web.
+
+elements the rules would mark: 5
+   zero box: <ghcc-consent.position-fixed> text=""
+   zero box: <form.js-pick-reaction> text="All reactions"
+   opacity: <div.menu__2EHTkB> text="ProductsPlatformGitHubRepository hosting, code rev"
+   opacity: <button.backdrop__rMNFxs> text=""
+   opacity: <span.progress-pjax-loader> text=""
+isError false took 96 ms; page size (html length:elements) before 260768:1604 after 260768:1604 ; aria-hidden mutations seen by the page: 10
+tree length (bare ariaSnapshot): 9060 ; result length: 8694
+
+What the rules marked, all hidden on the page: an empty fixed-position consent element, a reactions popover form that is
+not shown, a mega-menu at opacity 0, a backdrop at opacity 0 and a page-load progress bar at opacity 0. No visible text
+was taken out. The page's html length and element count were the same before and after the snapshot, and the page's
+own MutationObserver counted 10 aria-hidden changes (5 set, 5 removed). The result was 8,694 characters: the tree of
+9,060 cut at 8,000, plus the labels and the note.

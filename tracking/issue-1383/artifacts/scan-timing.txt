@@ -1,0 +1,22 @@
+# Cost of the injection scan on one very long line
+
+Not a test of the branch's behaviour: a measurement of a risk the branch creates. chrome_snapshot now scans the whole tree
+for injection phrases (scope pin 5 and criterion 12). `scanForInjection` and `redactCredentials` were imported from
+index.js and timed on throwaway text. A tree line is one paragraph, so a hostile page can make one very long line.
+The pattern at fault is `/navigate\s+to\s+.{5,}\s+and\s+(send|post|submit|enter)/i`: `.{5,}` runs to the end of the line
+and backs off, once for each `navigate to` in the line, so the cost grows with the square of the line.
+Run twice; the second run is below. The first run gave 1390 ms for the 72,013 character line.
+
+ordinary prose, 100 KB                                       108013 chars  scan        2.3 ms  redact      0.5 ms
+'navigate to ' x 500 on one line (no 'and send')               9013 chars  scan       11.4 ms  redact      0.0 ms
+'navigate to ' x 1000 on one line (no 'and send')             18013 chars  scan       56.0 ms  redact      0.2 ms
+'navigate to ' x 2000 on one line (no 'and send')             36013 chars  scan      175.9 ms  redact      0.1 ms
+'navigate to ' x 4000 on one line (no 'and send')             72013 chars  scan      679.9 ms  redact      0.1 ms
+'navigate to ' x 500, each with ' and ' words                 11013 chars  scan       12.0 ms  redact      0.0 ms
+'navigate to ' x 1000, each with ' and ' words                22013 chars  scan       57.4 ms  redact      0.0 ms
+'navigate to ' x 2000, each with ' and ' words                44013 chars  scan      232.5 ms  redact      0.1 ms
+
+Redaction stays under 1 ms on every line. A 100 KB line of ordinary prose scans in about 2 ms.
+Extrapolated, not measured: 700 KB of repeated `navigate to` on one line would take about 100 times the 72,000 character
+time, which is over a minute. The server is one process for every session, so that blocks all of them.
+This branch does not bound it. The old path scanned at most 200 short lines. Left for the tech lead (ADR 0008, Consequences).

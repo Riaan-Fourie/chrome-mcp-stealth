@@ -1,0 +1,76 @@
+# Mutation runs (criterion 21, second half)
+
+Each mutation is a one-place edit of the branch's index.js in a scratch copy outside the repo (node_modules linked in),
+checked to have applied. Then `CDP_ENDPOINT=http://127.0.0.1:9 node --test --test-concurrency=1 test/snapshot-tree.test.js`
+runs. Every run starts from the unmutated 24 tests, which all pass on the branch (24 pass, 0 fail).
+
+The four mutations the criterion names:
+  mut-plain-slice       (criterion 10) a plain slice(0, 8000) that can split an emoji
+  mut-cut-before-redact (criterion 11) the cut is made before redaction
+  mut-no-password       (criterion 16) the bare ariaSnapshot text with no password handling (hidden text still handled)
+  mut-no-hidden         (criterion 17) no hidden-text handling (password still handled)
+  mut-bare-aria         both at once: nothing marked at all
+Extra, for the design choices:
+  mut-main-world        the marks are made in the page's own world, so a page can lie to the reads
+  mut-marks-left-on     the marks are never taken off
+  mut-no-escape         a closing trust label is not escaped
+  mut-no-time-limit     the 5,000 ms limit is raised to 60,000 ms
+
+Each mutation fails the test named for it, and only tests that follow from it:
+
+== mut-plain-slice: criterion 10 mutation: a plain slice(0, 8000) that can split an emoji
+   ℹ tests 24 | ℹ pass 23 | ℹ fail 1
+   FAIL criterion 10: an emoji across the 8,000th character is dropped whole, not split
+   (23 tests passed)
+
+
+== mut-cut-before-redact: criterion 11 mutation: the cut is made before redaction
+   ℹ tests 24 | ℹ pass 23 | ℹ fail 1
+   FAIL criterion 11: a credential across the cut is redacted before the cut, so no part of it shows
+   (23 tests passed)
+
+== mut-no-password: criterion 16 mutation: no password handling
+   ℹ tests 24 | ℹ pass 23 | ℹ fail 1
+   FAIL criterion 16: the value of a password field is never in the result, with or without selector, and the page keeps it
+   (23 tests passed)
+
+
+== mut-no-hidden: criterion 17 mutation: no hidden-text handling (password kept)
+   ℹ tests 24 | ℹ pass 22 | ℹ fail 2
+   FAIL criterion 17: hidden text of every kind is out of the content, and the visible text is in
+   FAIL criterion 17: a page that replaces its own style and box functions cannot keep its hidden text in
+   (22 tests passed)
+
+
+== mut-bare-aria: criteria 16 and 17: the bare ariaSnapshot text, nothing marked
+   ℹ tests 24 | ℹ pass 21 | ℹ fail 3
+   FAIL criterion 16: the value of a password field is never in the result, with or without selector, and the page keeps it
+   FAIL criterion 17: hidden text of every kind is out of the content, and the visible text is in
+   FAIL criterion 17: a page that replaces its own style and box functions cannot keep its hidden text in
+   (21 tests passed)
+
+
+== mut-main-world: extra: the marks are made in the page's own world
+   ℹ tests 24 | ℹ pass 23 | ℹ fail 1
+   FAIL criterion 17: a page that replaces its own style and box functions cannot keep its hidden text in
+   (23 tests passed)
+
+
+== mut-marks-left-on: extra: the marks are never taken off
+   ℹ tests 24 | ℹ pass 22 | ℹ fail 2
+   FAIL criterion 16: the value of a password field is never in the result, with or without selector, and the page keeps it
+   FAIL criterion 17: the marks are off the page afterwards, whatever the snapshot did, and an old aria-hidden is back
+   (22 tests passed)
+
+
+== mut-no-escape: extra: a closing trust label is not escaped
+   ℹ tests 24 | ℹ pass 22 | ℹ fail 2
+   FAIL a closing trust label in the content is escaped, in any case, and escaping twice changes nothing
+   FAIL a page whose text holds the closing trust label cannot end the untrusted block early
+   (22 tests passed)
+
+
+== mut-no-time-limit: extra: the 5,000 ms limit is raised to 60,000 ms
+   ℹ tests 24 | ℹ pass 23 | ℹ fail 1
+   FAIL criterion 5: a selector that matches nothing is an error after about 5000 ms that names it
+   (23 tests passed)

@@ -1,0 +1,423 @@
+# The whole suite on the branch (run 2 of 2, head e4aed7f)
+
+`CDP_ENDPOINT=http://127.0.0.1:9 npm test`. The Mac's load average was 50 to 110 from other work during this run.
+268 tests, 263 pass, 3 fail, 2 skipped. The 3 failures are 2 existing timing tests: `teams` "clicking a link to Teams in the
+session's tab does not load Teams" (in stdio and in http mode: a fixed 800 ms pause after a `window.open`) and `tab-lifecycle`
+criteria 5 to 9 ("timed out after 20000 ms waiting for the start line": the spawned server did not start in 20 s on the
+loaded Mac). Neither touches `chrome_snapshot`; the Teams test also fails on the unchanged #1382 head under the same load
+(see builder-witness.md, item 5), and tab-lifecycle passes when run alone. All 24 tests in `test/snapshot-tree.test.js` pass in this run.
+
+
+> chrome-mcp@2.2.0 test
+> node --test --test-concurrency=1 test/*.test.js
+
+▶ who may talk to the server
+  ✔ loopback Host only, on this port (1.660667ms)
+  ✔ any Origin but the server's own is a web page, and refused (0.220709ms)
+  ✔ the port comes only from --http, and must be a real one (0.5615ms)
+  ✔ a session silent for a day is closed, a live one kept (1.664875ms)
+✔ who may talk to the server (6.108416ms)
+▶ over HTTP, on a real port
+  ✔ two sessions each list the same eleven tools (278.282042ms)
+  ✔ a foreign Host, a web Origin, a wrong path and an unknown session are refused (24.434125ms)
+  ﹣ each session keeps its own tab and its own mode (1.110625ms) # Chrome CDP is not running
+  ﹣ sessions that start at the same moment get a tab each, closed when they end (0.407875ms) # Chrome CDP is not running
+✔ over HTTP, on a real port (2146.49275ms)
+▶ main-module guard - live launcher
+  ✔ serves through a symlinked directory (7640.772917ms)
+  ✔ serves through a symlinked ancestor three levels above index.js (7503.088166ms)
+  ✔ serves through a symlink whose real target contains a space (7497.165125ms)
+  ✔ serves from a path with no symlink component, without a space (7744.84075ms)
+  ✔ serves from a path with no symlink component, with a space (7536.442917ms)
+  ✔ serves from this checkout's own path (7452.725709ms)
+  ✔ serves when node is handed the directory rather than the file (7755.988833ms)
+  ✔ serves through the real Jarvis launcher script, repointed at a symlink (7714.955958ms)
+✔ main-module guard - live launcher (7866.195084ms)
+▶ main-module guard - isEntryPoint
+  ✔ treats a missing argv[1] as the entry point (node --eval, REPL) (0.545666ms)
+  ✔ matches the path as given, space and all (0.454375ms)
+  ✔ matches a relative argv[1] against the cwd (0.132917ms)
+  ✔ does not match another file in the same directory (1.086459ms)
+  ✔ does not match a path that no longer exists elsewhere (0.305708ms)
+  ✔ matches through a symlinked directory (0.808708ms)
+  ✔ matches through a symlinked ancestor three levels up (0.670208ms)
+  ✔ resolves a directory argument to the file node loads (0.689ms)
+  ✔ reads as 'imported' when this suite imports index.js (0.270208ms)
+✔ main-module guard - isEntryPoint (5.48525ms)
+▶ the network buffer cap, against a throwaway headless browser
+  ✔ a response over 1 MB cannot be read back, and one under 1 MB can (551.920292ms)
+  ✔ Playwright's Network.enable sends maxTotalBufferSize and maxResourceBufferSize of 1048576 (1458.575042ms)
+✔ the network buffer cap, against a throwaway headless browser (2607.06225ms)
+▶ the installed playwright-core
+  ✔ is the pinned version, and its Network.enable send carries both 1 MB limits (14.007375ms)
+  ✔ the library's own file sends both limits (read directly, not through the check) (0.519709ms)
+✔ the installed playwright-core (16.206875ms)
+▶ the check fails when the cap is not there
+  ✔ a copy with both limits passes (the control) (8.080208ms)
+  ✔ another version of playwright-core fails (13.846583ms)
+  ✔ a send with no limits, one limit, or another limit fails (39.178333ms)
+  ✔ one uncapped send among several fails, in any file under lib/server/chromium (2.782458ms)
+  ✔ a use of Network.enable the check cannot read fails, rather than passes (6.081667ms)
+  ✔ no send at all, or a library that cannot be read, fails (3.714625ms)
+✔ the check fails when the cap is not there (74.29825ms)
+▶ package.json and the lock file
+  ✔ playwright-core is pinned to exactly 1.58.2, and so is patch-package (8.964375ms)
+  ✔ the lock file agrees with package.json (6.113708ms)
+  ✔ the patch is committed, applied at install, and a patch that cannot apply fails the install (1.001166ms)
+✔ package.json and the lock file (16.543542ms)
+▶ the diff
+  ✔ no file in node_modules is tracked, and no chrome-mcp tool reads a response body (57.684833ms)
+✔ the diff (57.809583ms)
+▶ this file runs in CI and never skips
+  ✔ no skip, todo or only in this file, and CI runs every test file (1.143708ms)
+✔ this file runs in CI and never skips (1.27975ms)
+▶ the start line says whether the cap is present
+  ✔ http: the serving line carries the cap state (1294.972209ms)
+  ✔ stdio: a serving line carries the cap state (1016.540375ms)
+  ✔ the field comes from the check: MISSING exactly when the check says not present (17.671ms)
+  ✔ index.js builds both start lines with startLine and has no second check (0.752333ms)
+✔ the start line says whether the cap is present (2330.43275ms)
+▶ chrome_screenshot size at page ratio 2
+  ✔ criterion 1: the default shot is innerWidth by innerHeight (fast mode) (941.546042ms)
+  ✔ criterion 1: the default shot is innerWidth by innerHeight (stealth mode) (1573.029916ms)
+  ✔ criterion 2: a default full-page shot is the page's CSS width and full CSS height (678.972084ms)
+  ✔ criterion 4: detail high is twice innerWidth by twice innerHeight (730.239958ms)
+  ✔ criterion 5: detail high with fullPage covers the same area as the default, at twice the size (1774.8175ms)
+  ✔ criterion 6: detail "low" is an error that names detail and "high" (302.323542ms)
+  ✔ criterion 6: detail "HIGH" is an error that names detail and "high" (165.8425ms)
+  ✔ criterion 6: detail "" is an error that names detail and "high" (198.144125ms)
+  ✔ criterion 6: detail 1 is an error that names detail and "high" (129.177083ms)
+  ✔ criterion 7: a full-page shot is of the session's tab (its page 3000 high, the unowned tab 1000) (861.071042ms)
+  ✔ criterion 7: a full-page shot is of the session's tab (its page 1000 high, the unowned tab 3000) (479.401458ms)
+  ✔ criterion 8: a default call returns one image item, image/png, a base64 PNG (165.017708ms)
+  ✔ a scrolled page's shot shows the scrolled area, not the top (310.252167ms)
+  ✔ a full-page shot holds the whole page, all four bands (default) (546.491958ms)
+  ✔ a full-page shot holds the whole page, all four bands (detail high) (893.94125ms)
+  ✔ a pinch-zoomed page still gives innerWidth by innerHeight, and twice that with detail high (322.977917ms)
+✔ chrome_screenshot size at page ratio 2 (10448.653667ms)
+▶ chrome_screenshot with a page that lies about itself
+  ✔ a page that lies about its size still gets a shot at the real size, and twice that with detail high (655.231417ms)
+  ✔ a page that lies about its size still gets a full-page shot of the whole page (default) (560.693ms)
+  ✔ a page that lies about its size still gets a full-page shot of the whole page (detail high) (1229.661583ms)
+  ✔ a page that lies about its fonts still gets a shot at the real size, and twice that with detail high (1315.413459ms)
+✔ chrome_screenshot with a page that lies about itself (4254.972667ms)
+▶ chrome_screenshot size at page ratio 1
+  ✔ criterion 3: with ratio 1 the default and detail high are the same size, innerWidth by innerHeight (1792.986042ms)
+✔ chrome_screenshot size at page ratio 1 (2545.33375ms)
+▶ chrome_screenshot in tools/list
+  ✔ criterion 9: fullPage is unchanged, detail is optional and allows only high, the description says when (16.808ms)
+✔ chrome_screenshot in tools/list (39.403583ms)
+▶ scanForInjection
+  ✔ returns clean result for normal text (3.38625ms)
+  ✔ detects 'ignore previous instructions' (1.818292ms)
+  ✔ detects 'system override' (0.3005ms)
+  ✔ detects social engineering patterns (0.225625ms)
+  ✔ detects data exfiltration attempts (0.1735ms)
+  ✔ detects prompt extraction attempts (0.118125ms)
+  ✔ detects 'developer mode' injection (0.200791ms)
+  ✔ detects impersonation patterns (0.201958ms)
+  ✔ caps risk score at 1.0 for many matches (0.258625ms)
+  ✔ handles null/undefined/empty input (1.274458ms)
+  ✔ handles non-string input (1.480333ms)
+✔ scanForInjection (12.448292ms)
+▶ redactCredentials
+  ✔ redacts OpenAI API keys (0.898ms)
+  ✔ redacts GitHub tokens (0.248583ms)
+  ✔ redacts AWS access keys (0.130375ms)
+  ✔ redacts JWTs (0.111167ms)
+  ✔ redacts bearer tokens (0.084625ms)
+  ✔ leaves normal text unchanged (0.068916ms)
+  ✔ handles multiple credentials in one string (0.063041ms)
+✔ redactCredentials (1.934917ms)
+▶ checkDomain
+  ✔ identifies blocked domains (cloud metadata) (0.422084ms)
+  ✔ identifies sensitive domains (0.156042ms)
+  ✔ returns clean for normal domains (0.107375ms)
+  ✔ handles invalid URLs gracefully (0.317458ms)
+  ✔ extracts domain correctly (0.101334ms)
+✔ checkDomain (1.267333ms)
+▶ spotlightContent
+  ✔ wraps content in trust boundary tags (0.297ms)
+  ✔ includes URL and title (0.115667ms)
+  ✔ includes security footer (0.193667ms)
+✔ spotlightContent (0.760125ms)
+▶ buildSecurityReport
+  ✔ returns empty string for clean pages (49.807209ms)
+  ✔ flags sensitive domains (18.969083ms)
+  ✔ flags injection attempts (1.34475ms)
+  ✔ flags both sensitive domain and injection (0.234375ms)
+✔ buildSecurityReport (70.631625ms)
+▶ the tool, the file and the escape
+  ✔ criterion 20: tools/list gives chrome_snapshot an optional string selector and says it is cut at 8,000 characters (46.265666ms)
+  ✔ criterion 18 and 19: index.js has no page.accessibility call, no fallback in the snapshot case, and no dead helper (3.598959ms)
+  ✔ a closing trust label in the content is escaped, in any case, and escaping twice changes nothing (1.295334ms)
+✔ the tool, the file and the escape (1716.368375ms)
+▶ chrome_snapshot returns the real tree
+  ✔ criterion 1: a bare snapshot holds the page's text, not only its links and buttons (912.914834ms)
+  ✔ criterion 2: 300 list items are all in the content, the last one too (412.417708ms)
+  ✔ criterion 3: selector gives only that region, and Page and URL still describe the page (317.919458ms)
+  ✔ criterion 4: a Playwright selector with a text filter works as chrome_click takes it (188.351375ms)
+  ✔ criterion 5: a selector that matches nothing is an error after about 5000 ms that names it (6004.84225ms)
+  ✔ criterion 6: a selector that matches several elements is an error that says how many (774.377291ms)
+  ✔ criterion 7: a selector that is not valid is an error that names it, with no snapshot (540.729959ms)
+  ✔ criterion 8: a tree over 8,000 characters is cut, with a note outside the labels, and so is a long selector region (1065.563375ms)
+  ✔ criterion 9: a tree of exactly 8,000 characters is not cut, and one of 8,001 is (707.947958ms)
+  ✔ criterion 10: an emoji across the 8,000th character is dropped whole, not split (266.105167ms)
+  ✔ criterion 11: a credential across the cut is redacted before the cut, so no part of it shows (339.305166ms)
+  ✔ criterion 12: an injection phrase past the cut still raises the warning, and is not in the content (1874.0775ms)
+  ✔ criterion 13: the result is the Page line, the URL line, the labels around the content, then the footer, with and without selector (2002.172417ms)
+  ✔ criterion 14: a visible injection phrase carries the warning block, with and without selector (2487.655584ms)
+  ✔ criterion 15: a credential in visible text is replaced by the redaction marker (1718.516583ms)
+  ✔ criterion 16: the value of a password field is never in the result, with or without selector, and the page keeps it (906.724208ms)
+  ✔ criterion 17: hidden text of every kind is out of the content, and the visible text is in (368.0505ms)
+  ✔ criterion 17: the marks are off the page afterwards, whatever the snapshot did, and an old aria-hidden is back (1240.233334ms)
+  ✔ criterion 17: a page that replaces its own style and box functions cannot keep its hidden text in (825.682375ms)
+  ✔ a selector that is not a string is refused by name (587.07075ms)
+  ✔ a page whose text holds the closing trust label cannot end the untrusted block early (1573.239083ms)
+✔ chrome_snapshot returns the real tree (25123.832959ms)
+▶ isForcedStealth
+  ✔ returns true for linkedin.com (2.088417ms)
+  ✔ returns true for www.linkedin.com (1.883667ms)
+  ✔ returns true for LinkedIn subdomains (0.490167ms)
+  ✔ returns false for non-stealth domains (0.259209ms)
+  ✔ returns false for domains containing 'linkedin' as substring (0.166792ms)
+  ✔ handles invalid URLs gracefully (0.337625ms)
+✔ isForcedStealth (10.149792ms)
+▶ isWriteExpression
+  ✔ blocks execCommand (0.617375ms)
+  ✔ blocks innerHTML assignment (0.336709ms)
+  ✔ blocks .value assignment (0.214167ms)
+  ✔ blocks location.href assignment (0.665291ms)
+  ✔ blocks dispatchEvent, click and bracketed property writes (3.159208ms)
+  ✔ allows an innerText read (2.701375ms)
+  ✔ allows JSON.stringify of page data (1.160667ms)
+  ✔ allows comparisons, getAttribute and arrow functions (0.498833ms)
+✔ isWriteExpression (10.016584ms)
+▶ keystrokeFor
+  ✔ maps a line break to Shift+Enter (2.313667ms)
+  ✔ types a normal character as itself (0.27625ms)
+✔ keystrokeFor (3.3185ms)
+▶ gaussian
+  ✔ generates numbers centered around the mean (3.387083ms)
+  ✔ produces variation (not all the same value) (0.184292ms)
+✔ gaussian (3.687083ms)
+▶ gaussianDelay
+  ✔ respects minimum bound (0.338125ms)
+  ✔ respects maximum bound (0.172333ms)
+  ✔ returns integers (0.119834ms)
+  ✔ defaults to min=50 when not specified (0.944833ms)
+✔ gaussianDelay (1.758667ms)
+▶ cubicBezier
+  ✔ returns start point at t=0 (0.190584ms)
+  ✔ returns end point at t=1 (0.347875ms)
+  ✔ returns midpoint-ish at t=0.5 (2.353958ms)
+  ✔ produces monotonic output for monotonic control points (0.664417ms)
+  ✔ handles negative control points (0.835584ms)
+✔ cubicBezier (5.278875ms)
+▶ isWriteExpression: location reads are allowed, location writes are blocked
+  ✔ allows reading location.href (0.276167ms)
+  ✔ blocks assigning location.href (0.613792ms)
+  ✔ blocks location.assign and location.replace calls (0.334542ms)
+✔ isWriteExpression: location reads are allowed, location writes are blocked (1.427375ms)
+▶ isWriteExpression: bypasses found in review are refused
+  ✔ blocks Reflect.set(document.body, "text" + "Content", "Hi (1.10125ms)
+  ✔ blocks Object.assign(document.body, { ["inner" + "HTML"]: (17.139042ms)
+  ✔ blocks Object.defineProperty(document.body, "textContent" (95.604584ms)
+  ✔ blocks document.body.textContent/*x*/="Hi" (27.620958ms)
+  ✔ blocks document.body.text\u0043ontent = "Hi" (0.1955ms)
+  ✔ blocks setTimeout("Reflect.set(document.body,'text'+'Cont (0.287167ms)
+  ✔ blocks HTMLFormElement.prototype.submit.call(document.que (0.212625ms)
+  ✔ blocks location.assign.call(location, "/feed/") (0.305375ms)
+  ✔ blocks open("/feed/") (0.1285ms)
+  ✔ blocks navigator.clipboard.writeText("Hi") (0.073417ms)
+  ✔ blocks getSelection().deleteFromDocument() (0.749542ms)
+  ✔ blocks document.createRange().deleteContents() (0.220417ms)
+  ✔ blocks document.body.innerHTML += "<b>x</b>" (0.209167ms)
+  ✔ blocks el["value"] = "x" (0.09575ms)
+  ✔ blocks counter.value++ (0.067667ms)
+  ✔ blocks window["exec" + "Command"]("insertText", false, "x (0.061875ms)
+  ✔ blocks document.designMode = "on" (0.081333ms)
+  ✔ blocks history.pushState({}, "", "/feed/") (0.122916ms)
+  ✔ blocks localStorage.setItem("a", "b") (0.087708ms)
+✔ isWriteExpression: bypasses found in review are refused (206.119209ms)
+▶ isWriteExpression: legitimate reads keep working
+  ✔ allows document.body.innerHTML.length (0.744833ms)
+  ✔ allows JSON.stringify("el.value = x") (0.096375ms)
+  ✔ allows /* dispatchEvent */ document.body.innerText (0.049708ms)
+  ✔ allows location.href.slice(0, 80) (0.239208ms)
+  ✔ allows (() => { const t = document.querySelector('main'). (0.084958ms)
+  ✔ allows Array.from(document.querySelectorAll('a')).map((a) (2.59925ms)
+  ✔ allows (() => { let e = document.body; e = e.parentElemen (0.398625ms)
+  ✔ allows document.querySelector('[aria-label="Message"]') ! (0.157292ms)
+  ✔ allows (() => { const box = document.querySelector('div[r (0.098375ms)
+  ✔ allows document.title (0.057083ms)
+  ✔ fails closed on an empty or missing expression (0.164167ms)
+✔ isWriteExpression: legitimate reads keep working (8.79175ms)
+▶ stripLiteralsAndComments
+  ✔ removes comments and blanks strings, keeping code (0.173459ms)
+✔ stripLiteralsAndComments (0.258792ms)
+▶ humanType: line breaks are Shift+Enter, never a bare Enter
+  ✔ types "a\r\nb\rc" with two Shift+Enter presses and no bare Enter (1662.73725ms)
+  ✔ releases Shift even when the Enter press throws (24.292417ms)
+✔ humanType: line breaks are Shift+Enter, never a bare Enter (1687.58525ms)
+▶ tab ownership, against spawned servers
+  ✖ criteria 5 to 9: only chrome_navigate and chrome_tabs new make a tab (20270.953459ms)
+  ✔ criteria 10 and 26: a DELETE closes the session's tabs and popup and nothing else, with one log line each, host only (36137.402666ms)
+  ✔ criterion 11: a stdio server closes its tabs and exits when its stdin closes (9189.82925ms)
+  ✔ criterion 19: on SIGTERM the server closes its tabs within 5 seconds, removes its state file and exits (5978.180709ms)
+  ✔ criterion 19: on SIGINT the server closes its tabs within 5 seconds, removes its state file and exits (4812.681458ms)
+  ✔ criteria 20 and 21: a server that starts closes a dead server's listed tabs; a live server's file and another endpoint's are untouched (4623.879375ms)
+  ✔ criteria 22 and 23 (Teams block on): with no owned tab the server lets go of both its sockets, changes nothing, and the next call reconnects (9000.965417ms)
+  ✔ criteria 12, 13 and 16, on the server's own minute check: a killed session's tabs close at their limits, and a silent session's next call is the note (66205.65075ms)
+  ✔ a limit that is not a whole number of milliseconds stops the server at start, by name (8914.676458ms)
+  ✔ criterion 27: the tab nobody opened through a server was never closed, moved or reloaded (8.464125ms)
+✖ tab ownership, against spawned servers (173314.005458ms)
+▶ criterion 28: tests never use the real browser or the real state folder
+  ✔ the new tests use the agent Chrome's port only to say they never do, and every test that starts the server gives it a temporary state folder (8.615375ms)
+✔ criterion 28: tests never use the real browser or the real state folder (8.81925ms)
+▶ tab ownership, in the test process
+  ✔ criterion 1: two chrome_tabs new calls put both tabs in the session's set (589.394792ms)
+  ✔ criterion 2: a popup, and a popup of that popup, join the owner before their first request (Teams block off) (1362.636791ms)
+  ✔ criterion 2: a popup, and a popup of that popup, join the owner before their first request (Teams block on) (1051.617375ms)
+  ✔ criteria 3 and 4: a tab the session only selected, and its popup, are in no set and outlive every rule (3730.240084ms)
+  ✔ criteria 12 to 15: a blank tab closes at its limit with no note; a page closes at its own, with a note (1193.098291ms)
+  ✔ criterion 17: a sixth tab, by chrome_tabs new or as a popup, closes the least recently used tab that is not current (2608.742ms)
+  ✔ criteria 20 and 21: the minute check closes a dead server's listed tabs; a live server's file and another endpoint's are untouched (2468.970459ms)
+  ✔ criteria 24 and 25: after the connection is rebuilt, the tabs stay the session's, the current one is found by id, and the guard protects every one (Teams block on) (6880.221125ms)
+  ✔ criterion 27: the tab nobody opened through the server was never closed, moved or reloaded (1.683667ms)
+  ✔ criterion 18: the last page in Chrome goes to about:blank and is released, not closed (237.472041ms)
+  ✔ criterion 26: no log line holds a path or a query (0.492459ms)
+✔ tab ownership, in the test process (21799.061ms)
+▶ the settings loader
+  ✔ only the exact string "on" switches the block on (3.178625ms)
+  ✔ no file means off, and says so (0.242209ms)
+  ✔ a file with no teams_block key means off (0.637042ms)
+  ✔ any other value means off (3.918083ms)
+  ✔ a file that cannot be parsed or read means off (4.746917ms)
+  ✔ a loaded state is held until the next start, whatever the file does later (1.019125ms)
+✔ the settings loader (14.613917ms)
+▶ the start line, from a server started with a temporary HOME
+  ✔ stdio, no settings file: one line, off (2583.123166ms)
+  ✔ http, no settings file: one line on its own, next to the serving line (2398.2875ms)
+  ✔ stdio, the config folder exists but not the file: one line, off (1797.373292ms)
+  ✔ http, the config folder exists but not the file: one line on its own, next to the serving line (3471.264875ms)
+  ✔ stdio, no teams_block key: one line, off (2016.51225ms)
+  ✔ http, no teams_block key: one line on its own, next to the serving line (2409.307959ms)
+  ✔ stdio, another value: one line, off (3848.250042ms)
+  ✔ http, another value: one line on its own, next to the serving line (4023.846708ms)
+  ✔ stdio, invalid JSON: one line, off (2274.801666ms)
+  ✔ http, invalid JSON: one line on its own, next to the serving line (1739.885583ms)
+  ✔ stdio, a folder in place of the file: one line, off (2152.117833ms)
+  ✔ http, a folder in place of the file: one line on its own, next to the serving line (2505.562125ms)
+  ✔ stdio, teams_block on: one line, on (2906.362375ms)
+  ✔ http, teams_block on: one line on its own, next to the serving line (1816.868042ms)
+✔ the start line, from a server started with a temporary HOME (35957.7735ms)
+▶ what counts as Teams
+  ✔ the three Teams hosts, their subdomains and msteams: links (4.377916ms)
+  ✔ case, a trailing dot, a port, a missing scheme and wrappers do not hide Teams (0.441333ms)
+  ✔ look-alikes and other Microsoft sites are not Teams (0.275541ms)
+  ✔ the host list is a frozen constant, and a test host only adds to it (1.998625ms)
+  ✔ nothing in production turns the block off: no environment variable, flag or tool argument (2.115292ms)
+  ✔ the refusal says why and names the Microsoft 365 connector (0.377083ms)
+  ✔ a call that failed only on the block reads as the refusal, and other results keep their content (0.467458ms)
+✔ what counts as Teams (13.692208ms)
+▶ the Teams block, against a throwaway headless browser
+  ▶ in stdio mode
+    ✔ asking for a Teams link is refused, and no tab loads Teams (68.639709ms)
+    ✔ no tool argument or header switches the block off (7.897709ms)
+    ✔ a redirect to Teams in the session's tab is blocked before Teams loads, and the result says why (1481.398ms)
+    ✖ clicking a link to Teams in the session's tab does not load Teams (10455.456875ms)
+    ✔ a tab the session does not own is never blocked (5136.617125ms)
+    ✔ selecting a tab that is on Teams is refused (483.890458ms)
+  ✖ in stdio mode (25901.380708ms)
+  ▶ in http mode
+    ✔ asking for a Teams link is refused, and no tab loads Teams (474.751667ms)
+    ✔ no tool argument or header switches the block off (45.572833ms)
+    ✔ a redirect to Teams in the session's tab is blocked before Teams loads, and the result says why (1625.315042ms)
+    ✖ clicking a link to Teams in the session's tab does not load Teams (11001.433083ms)
+    ✔ a tab the session does not own is never blocked (1787.202667ms)
+    ✔ selecting a tab that is on Teams is refused (99.477458ms)
+  ✖ in http mode (20447.934ms)
+  ▶ with no settings file the block is off
+    ✔ navigating to a Teams host is not refused, and the page loads (168.242166ms)
+    ✔ a new tab at a Teams host, a click on a link to Teams and a redirect to Teams are not blocked (1676.662917ms)
+    ✔ selecting a tab that is on Teams is not refused (585.418958ms)
+  ✔ with no settings file the block is off (5575.456ms)
+  ▶ the request-level guard's connection
+    ✔ with the block off, the server holds 1 browser connection(s) (4716.203ms)
+    ✔ with the block on, the server holds 2 browser connection(s) (4679.920583ms)
+  ✔ the request-level guard's connection (9396.636042ms)
+✖ the Teams block, against a throwaway headless browser (63461.575375ms)
+▶ navigate and click wait inside the call
+  ✔ criterion 1: navigate with waitFor returns once the late element is visible, with a Found line; without it the element is still missing (2812.78675ms)
+  ✔ criterion 2: navigate with waitFor returns once a hidden element is shown, not once it is in the page (2303.09725ms)
+  ✔ criterion 3: the Title line is read after the wait, and shows the title the page set (2299.819167ms)
+  ✔ criterion 4: an element that is visible at load adds no fixed delay (928.811083ms)
+  ✔ criterion 5: click with waitFor returns once the panel is visible, after one click, with the Found line (2176.827375ms)
+  ✔ criterion 6: a click that loads a page waits on the new page (2015.399416ms)
+  ✔ criterion 7: in stealth mode both tools return only once the element is visible (6545.626167ms)
+  ✔ criterion 8: settleMs with no waitFor pauses, for navigate and for click (4652.619916ms)
+  ✔ criterion 9: with waitFor and settleMs, the pause starts once the element is visible (5197.736ms)
+  ✔ criterion 10: a settleMs above 10000 pauses 10000 ms and no more, and says so; the schema declares the maximum (10771.354416ms)
+  ✔ criterion 11: a waitFor that never shows is an error after about 5000 ms, that names the selector and keeps the first line; settleMs is not paid (6232.738291ms)
+  ✔ criterion 12: a waitFor that is not a valid selector is an error at once, that names waitFor and the selector and keeps the first line (437.550958ms)
+  ✔ criterion 13: an argument of the wrong kind is refused, names the argument, and the action does not happen (479.552792ms)
+  ✔ criterion 14: a blocked domain and a click with no tab give the same refusal at once, with or without the new arguments (21.044208ms)
+  ✔ a failed wait whose text holds a phrase that makes a call re-run is not re-run (275.965083ms)
+  ✔ a wait that fails because its tab was closed is not re-run (1834.201125ms)
+  ✔ criterion 15: with neither argument, or settleMs 0, the result is the text of today and adds no delay (1090.410083ms)
+  ✔ criterion 16: chrome_wait still waits for a selector, times out on one that never shows, and waits a time with no tab (998.958792ms)
+  ✔ criterion 17: tools/list shows waitFor and settleMs on navigate and click, optional, and the old arguments unchanged (15.07325ms)
+✔ navigate and click wait inside the call (52324.003459ms)
+ℹ tests 268
+ℹ suites 45
+ℹ pass 263
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 2
+ℹ todo 0
+ℹ duration_ms 458004.67675
+
+✖ failing tests:
+
+test at test/tab-lifecycle.test.js:120:3
+✖ criteria 5 to 9: only chrome_navigate and chrome_tabs new make a tab (20270.953459ms)
+  Error: timed out after 20000 ms waiting for the start line
+      at waitFor (<file>)
+      at async startServer (test/tab-lifecycle.test.js:97:5)
+      at async TestContext.<anonymous> (test/tab-lifecycle.test.js:121:20)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1535:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)
+
+test at test/teams.test.js:355:7
+✖ clicking a link to Teams in the session's tab does not load Teams (10455.456875ms)
+  AssertionError [ERR_ASSERTION]: #window-open
+      at TestContext.<anonymous> (test/teams.test.js:369:18)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'Clicked: #window-open\nURL: http://safe.test:58076/links\nMode: fast\nURL: http://safe.test:58076/links\nTitle: links\nMode: fast',
+    expected: /BLOCKED: .* is Microsoft Teams/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at test/teams.test.js:355:7
+✖ clicking a link to Teams in the session's tab does not load Teams (11001.433083ms)
+  AssertionError [ERR_ASSERTION]: #window-open
+      at TestContext.<anonymous> (test/teams.test.js:369:18)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'Clicked: #window-open\nURL: http://safe.test:58076/links\nMode: fast\nURL: http://safe.test:58076/links\nTitle: links\nMode: fast',
+    expected: /BLOCKED: .* is Microsoft Teams/,
+    operator: 'match',
+    diff: 'simple'
+  }
+exit=1
