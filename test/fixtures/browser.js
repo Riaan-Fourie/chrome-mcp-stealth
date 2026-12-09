@@ -69,7 +69,9 @@ export function removeQuietly(dir) {
   try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* a temporary folder */ }
 }
 
-export async function startBrowser() {
+// `deviceScaleFactor` and `windowSize` ([width, height]) are optional. With
+// neither, the browser starts as before (Jarvis #1381 uses them for ratio 2).
+export async function startBrowser({ deviceScaleFactor, windowSize } = {}) {
   const profile = mkdtempSync(join(tmpdir(), "chrome-mcp-tabs-test-"));
   const rules = "MAP *.test 127.0.0.1, MAP * ~NOTFOUND";
   let child;
@@ -77,8 +79,11 @@ export async function startBrowser() {
     try { await stopChild(child); } finally { removeQuietly(profile); }
   };
   try {
+    const display = [];
+    if (deviceScaleFactor) display.push(`--force-device-scale-factor=${deviceScaleFactor}`);
+    if (windowSize) display.push(`--window-size=${windowSize.join(",")}`);
     child = spawn(BROWSER.bin, [...BROWSER.args, "--remote-debugging-port=0", `--user-data-dir=${profile}`,
-      "--no-first-run", "--no-default-browser-check", `--host-resolver-rules=${rules}`, "about:blank"],
+      "--no-first-run", "--no-default-browser-check", `--host-resolver-rules=${rules}`, ...display, "about:blank"],
     { stdio: ["ignore", "ignore", "pipe"] });
     const ws = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("headless browser did not start")), 60000);

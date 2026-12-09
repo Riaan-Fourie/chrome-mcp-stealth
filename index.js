@@ -1309,6 +1309,74 @@ function getAccessibilityTree(snapshot, depth = 0) {
 }
 
 // ============================================================
+// WAIT INSIDE THE CALL (Jarvis #1382)
+// ============================================================
+
+// chrome_navigate and chrome_click take waitFor (a selector) and settleMs (a
+// pause). One call does its action, waits for waitFor, pauses settleMs, then
+// reads the address and title and builds its result. The wait is the one
+// chrome_wait makes (page.waitForSelector, which waits for the element to be
+// visible), with chrome_wait's own default limit. There is no timeout argument:
+// a caller who needs longer uses chrome_wait. The next selector wait (#1383)
+// reuses WAIT_FOR_TIMEOUT_MS.
+const WAIT_FOR_TIMEOUT_MS = 5000;
+const SETTLE_MS_MAX = 10000;
+
+const WAIT_IN_CALL_PROPERTIES = {
+  waitFor: { type: "string", description: `Selector to wait for after the action. The call returns once it is visible, or errors after ${WAIT_FOR_TIMEOUT_MS} ms (for longer, use chrome_wait).` },
+  settleMs: { type: "number", minimum: 0, maximum: SETTLE_MS_MAX, description: `Fixed pause in ms after the action and the wait. Up to ${SETTLE_MS_MAX}; more is cut to ${SETTLE_MS_MAX}.` },
+};
+
+// The error a failed wait raises once its action has run. createMcpServer
+// re-runs a whole call when an error mentions a lost connection, and a re-run
+// here would click (or navigate) a second time. It never re-runs this error,
+// whatever its text says: a selector can contain "disconnected".
+class ActionDoneError extends Error {}
+
+// Reads and checks the two arguments before the action runs. Left out
+// (undefined) is fine; any other wrong kind is refused, so a bad call does
+// nothing. A settleMs above the cap is cut, and `note` says so.
+function readWaitArgs(tool, args) {
+  const { waitFor, settleMs } = args;
+  if (waitFor !== undefined && (typeof waitFor !== "string" || !waitFor.trim())) {
+    throw new Error(`${tool}: "waitFor" must be a selector (a non-empty string) or left out, got ${JSON.stringify(waitFor)}.`);
+  }
+  if (settleMs !== undefined && (typeof settleMs !== "number" || !Number.isFinite(settleMs) || settleMs < 0)) {
+    throw new Error(`${tool}: "settleMs" must be a number of milliseconds from 0 to ${SETTLE_MS_MAX}, or left out, got ${JSON.stringify(settleMs)}.`);
+  }
+  const pauseMs = Math.min(settleMs ?? 0, SETTLE_MS_MAX);
+  return {
+    selector: waitFor,
+    pauseMs,
+    active: waitFor !== undefined || pauseMs > 0,
+    note: settleMs > SETTLE_MS_MAX ? `Note: settleMs capped at ${SETTLE_MS_MAX} (asked for ${settleMs}).` : null,
+  };
+}
+
+// What a call does after its action: wait for waitFor, then pause. Returns the
+// result lines this adds. A wait that fails throws an ActionDoneError whose text
+// keeps the call's normal first line, so the caller can see the action happened,
+// and no pause is paid after it. `repeatNote` says not to repeat the action.
+async function waitAfterAction(page, wait, firstLine, repeatNote) {
+  const lines = [];
+  if (wait.selector !== undefined) {
+    try {
+      await page.waitForSelector(wait.selector, { timeout: WAIT_FOR_TIMEOUT_MS });
+    } catch (error) {
+      const timedOut = error?.name === "TimeoutError";
+      const why = timedOut
+        ? `timed out after ${WAIT_FOR_TIMEOUT_MS}ms: the element was not visible.`
+        : `failed: ${String(error?.message ?? error).split("\n")[0]}`;
+      throw new ActionDoneError(`${firstLine}\nwaitFor "${wait.selector}" ${why} ${repeatNote}${timedOut ? " For a longer wait, call chrome_wait with a timeout." : ""}`);
+    }
+    lines.push(`Found: ${wait.selector}`);
+  }
+  if (wait.pauseMs > 0) await sleep(wait.pauseMs);
+  if (wait.note) lines.push(wait.note);
+  return lines;
+}
+
+// ============================================================
 // TOOL DEFINITIONS
 // ============================================================
 
@@ -1320,8 +1388,8 @@ const tools = [
   },
   {
     name: "chrome_navigate",
-    description: "Navigate the current tab to a URL. Blocked domains rejected. Sensitive domains trigger warnings.",
-    inputSchema: { type: "object", properties: { url: { type: "string", description: "URL to navigate to" } }, required: ["url"] },
+    description: "Navigate the current tab to a URL. Blocked domains rejected. Sensitive domains trigger warnings. waitFor (a selector) returns once it is visible, up to 5000 ms; settleMs adds a fixed pause, up to 10000.",
+    inputSchema: { type: "object", properties: { url: { type: "string", description: "URL to navigate to" }, ...WAIT_IN_CALL_PROPERTIES }, required: ["url"] },
   },
   {
     name: "chrome_snapshot",
@@ -1330,13 +1398,19 @@ const tools = [
   },
   {
     name: "chrome_screenshot",
-    description: "Take a screenshot of the current page",
-    inputSchema: { type: "object", properties: { fullPage: { type: "boolean", description: "Capture full scrollable page", default: false } } },
+    description: 'Take a screenshot of the current page. The image is at screen (CSS pixel) size, which keeps it small. Set detail: "high" for device pixels (twice as wide and as high on a Retina screen), only when small print or small text must be read. fullPage captures the whole scrollable page, at either size.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        fullPage: { type: "boolean", description: "Capture full scrollable page", default: false },
+        detail: { type: "string", enum: ["high"], description: 'Leave out for screen (CSS pixel) size. "high" gives device pixels, for small print.' },
+      },
+    },
   },
   {
     name: "chrome_click",
-    description: 'Click an element. Stealth: Bezier mouse + jitter. Fast: instant. Examples: "button:has-text(\'Sign in\')", "#search-input"',
-    inputSchema: { type: "object", properties: { selector: { type: "string", description: "CSS/Playwright selector" } }, required: ["selector"] },
+    description: 'Click an element. Stealth: Bezier mouse + jitter. Fast: instant. Examples: "button:has-text(\'Sign in\')", "#search-input". waitFor (a selector) returns once it is visible after the click, up to 5000 ms; settleMs adds a fixed pause, up to 10000.',
+    inputSchema: { type: "object", properties: { selector: { type: "string", description: "CSS/Playwright selector" }, ...WAIT_IN_CALL_PROPERTIES }, required: ["selector"] },
   },
   {
     name: "chrome_type",
@@ -1369,6 +1443,84 @@ const tools = [
     inputSchema: { type: "object", properties: {} },
   },
 ];
+
+// ============================================================
+// SCREENSHOTS (Jarvis #1381)
+// ============================================================
+
+// A shot is at CSS pixels by default and at device pixels with detail "high".
+// page.screenshot({ scale: "css" }) does nothing here: Playwright divides by the
+// context's own deviceScaleFactor option, and the default context of a
+// connectOverCDP connection has none (ADR 0006). So the shot is taken with
+// Page.captureScreenshot through a CDP session on this page, and the clip's
+// scale is 1 / devicePixelRatio (CSS) or 1 (device). Both sizes use the same
+// clip, so they cover the same area.
+const SCREENSHOT_TIMEOUT_MS = 30000;
+
+// The page's pixel ratio and window size, read where the page's own scripts
+// cannot reach. A page can redefine window.devicePixelRatio, innerWidth,
+// innerHeight and document.fonts in its own world, and these numbers set the
+// clip. So they are read in an isolated world on the main frame, with no
+// universal access, as Playwright's screenshot does (its "utility" world). Fonts
+// first, as Playwright's own screenshot waited for them.
+async function readPageView(cdp) {
+  const { frameTree } = await cdp.send("Page.getFrameTree");
+  const { executionContextId } = await cdp.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: "chrome-mcp-screenshot" });
+  const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", {
+    contextId: executionContextId,
+    awaitPromise: true,
+    returnByValue: true,
+    expression: `(async () => {
+      try { await document.fonts.ready; } catch { /* a page with no fonts object */ }
+      return { ratio: window.devicePixelRatio, width: window.innerWidth, height: window.innerHeight };
+    })()`,
+  });
+  // Runtime.evaluate reports a script error in its reply and does not reject.
+  if (exceptionDetails) throw new Error(`Could not read the page's size: ${exceptionDetails.exception?.description || exceptionDetails.text}`);
+  const view = result?.value;
+  if (!(view && Number.isFinite(view.ratio) && view.ratio > 0 && view.width > 0 && view.height > 0)) {
+    throw new Error(`Could not read the page's size: got ${JSON.stringify(view)}.`);
+  }
+  return view;
+}
+
+async function captureScreenshot(page, { fullPage, deviceSize }) {
+  // Opened on this page, never on "the first page" in the browser, and
+  // detached whatever happens.
+  const cdp = await page.context().newCDPSession(page);
+  let timer;
+  const capture = (async () => {
+    const view = await readPageView(cdp);
+    const { visualViewport, cssContentSize } = await cdp.send("Page.getLayoutMetrics");
+    const outputScale = deviceSize ? 1 : 1 / view.ratio;
+    let clip;
+    let captureBeyondViewport = false;
+    if (fullPage) {
+      clip = { x: 0, y: 0, width: cssContentSize.width, height: cssContentSize.height, scale: outputScale };
+      captureBeyondViewport = clip.width > view.width || clip.height > view.height;
+    } else {
+      // The visible area at its scroll offset, and under a pinch zoom.
+      clip = {
+        x: visualViewport.pageX, y: visualViewport.pageY,
+        width: Math.ceil(view.width / visualViewport.scale), height: Math.ceil(view.height / visualViewport.scale),
+        scale: visualViewport.scale * outputScale,
+      };
+    }
+    const { data } = await cdp.send("Page.captureScreenshot", { format: "png", clip, captureBeyondViewport });
+    if (!data) throw new Error("Chrome returned an empty screenshot.");
+    return Buffer.from(data, "base64");
+  })();
+  capture.catch(() => {}); // if the timeout wins, a late failure is not unhandled
+  try {
+    return await Promise.race([
+      capture,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Screenshot timed out after ${SCREENSHOT_TIMEOUT_MS / 1000} s.`)), SCREENSHOT_TIMEOUT_MS); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    await cdp.detach().catch(() => {});
+  }
+}
 
 // ============================================================
 // TOOL HANDLERS
@@ -1408,6 +1560,7 @@ async function handleTool(name, args) {
     }
     case "chrome_navigate": {
       if (typeof args.url !== "string" || !args.url.trim()) throw new Error('chrome_navigate requires the "url" parameter.');
+      const wait = readWaitArgs("chrome_navigate", args);
       const teamsNavigate = teamsRefused(args.url, S());
       if (teamsNavigate) return teamsNavigate;
       const domainCheck = checkDomain(args.url);
@@ -1430,9 +1583,12 @@ async function handleTool(name, args) {
         S().mode = "stealth";
       }
       if (S().mode === "stealth") { stealthPatchedPages.delete(S().page); await applyStealthPatches(S().page); await sleep(gaussianDelay(2000, 800, 800, 4000)); }
-      let result = `Navigated to ${actualUrl}\nTitle: ${await S().page.title()}\nMode: ${S().mode}`;
+      const waitLines = await waitAfterAction(S().page, wait, `Navigated to ${actualUrl}`, "The navigation already happened.");
+      // The address and title are read after the wait and the pause, which can move the page on.
+      let result = `Navigated to ${wait.active ? S().page.url() : actualUrl}\nTitle: ${await S().page.title()}\nMode: ${S().mode}`;
       if (isForcedStealth(actualUrl)) result += `\n!! STEALTH ENFORCED: ${checkDomain(actualUrl).domain} is a stealth-only domain.`;
       if (domainCheck.sensitive) result += `\n!! SENSITIVE DOMAIN: ${domainCheck.domain}`;
+      for (const line of waitLines) result += `\n${line}`;
       return result;
     }
     case "chrome_snapshot": {
@@ -1448,7 +1604,10 @@ async function handleTool(name, args) {
       return result;
     }
     case "chrome_screenshot": {
-      const buffer = await S().page.screenshot({ fullPage: args.fullPage || false, type: "png" });
+      if (args.detail !== undefined && args.detail !== "high") {
+        throw new Error(`chrome_screenshot: "detail" must be "high" or left out, got ${JSON.stringify(args.detail)}. Left out gives screen (CSS pixel) size; "high" gives device pixels.`);
+      }
+      const buffer = await captureScreenshot(S().page, { fullPage: Boolean(args.fullPage), deviceSize: args.detail === "high" });
       const url = S().page.url();
       const domainCheck = checkDomain(url);
       const content = [{ type: "image", data: buffer.toString("base64"), mimeType: "image/png" }];
@@ -1456,6 +1615,7 @@ async function handleTool(name, args) {
       return { _multiContent: content };
     }
     case "chrome_click": {
+      const wait = readWaitArgs("chrome_click", args);
       // A link to Teams is refused before the click. Anything else that leads
       // to Teams (a script, a redirect, a popup) is stopped by the TeamsGuard.
       const href = await S().page.locator(args.selector).first()
@@ -1465,8 +1625,10 @@ async function handleTool(name, args) {
       const domainCheck = checkDomain(S().page.url());
       if (isStealth) await humanClick(S().page, args.selector);
       else { await S().page.click(args.selector, { timeout: 5000 }); }
+      const waitLines = await waitAfterAction(S().page, wait, `Clicked: ${args.selector}`, "The click already happened, so do not click again.");
       let result = `Clicked: ${args.selector}\nURL: ${S().page.url()}\nMode: ${S().mode}`;
       if (domainCheck.sensitive) result += `\n!! SENSITIVE DOMAIN: ${domainCheck.domain}`;
+      for (const line of waitLines) result += `\n${line}`;
       return result;
     }
     case "chrome_type": {
@@ -1622,7 +1784,7 @@ function createMcpServer(session) {
         return formatResult(await handleTool(name, args || {}));
       } catch (error) {
         const msg = error.message || "";
-        if (msg.includes("has been closed") || msg.includes("Target closed") || msg.includes("ECONNREFUSED") || msg.includes("disconnected")) {
+        if (!(error instanceof ActionDoneError) && (msg.includes("has been closed") || msg.includes("Target closed") || msg.includes("ECONNREFUSED") || msg.includes("disconnected"))) {
           try { await forceReconnect(); return formatResult(await handleTool(name, args || {})); }
           catch (retryError) { return { content: [{ type: "text", text: `Error (after reconnect): ${retryError.message}` }], isError: true }; }
         }

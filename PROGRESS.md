@@ -2,6 +2,32 @@
 
 Session log. One short entry per work session.
 
+## 2026-12-09 - Navigate and click can wait inside the call (Jarvis #1382)
+
+- `chrome_navigate` and `chrome_click` take an optional `waitFor` (a selector) and `settleMs` (a pause, 0 to
+  10000; more is cut to 10000 and the result says so). Order: the action, the wait, the pause, then the result.
+  The wait is `page.waitForSelector` for up to 5000 ms (`WAIT_FOR_TIMEOUT_MS`, one named constant); success adds
+  `Found: <selector>`. No timeout argument: `chrome_wait` stays for longer waits.
+- A wait that times out or fails is an error result that keeps the call's first line and says the action
+  already happened. It carries a marker so the whole-call reconnect retry never runs the click twice (ADR 0007). Bad
+  argument values are refused before the action. Blocked domains, Teams refusals and a click with no tab return
+  as before.
+- Tests: `test/wait-in-call.test.js` (a throwaway headless browser and a local site; each wait is measured against
+  the moment the page recorded). Not deployed: new sessions pick it up after the merge.
+
+## 2026-12-09 - Screenshots are at screen size by default (Jarvis #1381)
+
+- `chrome_screenshot` returns a PNG at CSS pixels by default; the new optional `detail: "high"` gives device pixels.
+  `fullPage` works with both. Any other `detail` value is an error that names `detail` and `"high"`.
+- One route for both: `Page.captureScreenshot` through a CDP session on the session's current page, with
+  `clip.scale` of `1 / devicePixelRatio` or `1`. `scale: "css"` was not used: it does nothing over `connectOverCDP`.
+  ADR 0006.
+- Review fix: the page ratio and window size are read in an isolated world, so a page that redefines
+  `devicePixelRatio`, `innerWidth` or `innerHeight` cannot set the clip. A test page does that.
+- Tests: `test/screenshot-scale.test.js` (a throwaway headless browser at ratio 2 and 1; image size read from the
+  PNG header, and pixel colours for scroll, tall pages and pinch zoom). `test/fixtures/browser.js` gives
+  `startBrowser` an optional ratio and window size. Not deployed: new sessions pick it up after the merge.
+
 ## 2026-12-03 - Every agent tab has an owner and a short life (Jarvis #1131)
 
 - One tab registry (CDP target id to session) is the only record of ownership; `TeamsGuard.owners` and

@@ -1,0 +1,21 @@
+# Builder's run through the real server over stdio
+
+The server as Claude Code starts it (`node index.js`, stdio), with an MCP client, against a throwaway headless
+browser at page ratio 2 and an 800x600 window, on its own profile and a free port (never 9222). The page is a local
+test page on a .test name. HOME and the state folder were temporary. Nothing else was touched.
+
+navigate: Navigated to http://pages.test:<port>/
+page reports: {"ratio":2,"innerWidth":800,"innerHeight":600}
+default           items=1 image/png 800x600 20382 bytes
+high              items=1 image/png 1600x1200 51387 bytes
+default fullPage  items=1 image/png 785x1929 39250 bytes
+high fullPage     items=1 image/png 1600x3860 109179 bytes
+detail low: true Error: chrome_screenshot: "detail" must be "high" or left out, got "low". Left out gives screen (CSS pixel) size; "high" gives device pixels.
+
+Notes
+- The two viewport images are in this folder: stdio-default-800x600.png and stdio-high-1600x1200.png. Read back: the
+  default shows the heading and the 18 px text clearly and the 7 px "small print" line small but present; the high
+  image shows the same page with the small print legible.
+- The two full-page rows differ in width (785 against 1600, which is 800 at twice the size) because of the headless
+  scrollbar quirk in ADR 0006: the first full-page shot on a page hides its scrollbar for every later one. Headless
+  Chrome only; the numbers are not a size bug. The tests read the page's size right before each shot.
