@@ -71,11 +71,22 @@ Stealth-only domains (configured in `STEALTH_ONLY_DOMAINS`) are enforced at mult
 Detected patterns are flagged with a risk score (0.0–1.0) in the security report.
 
 ### Layer 2: Content Sanitization
-`extractSafePageText()` strips invisible/hidden elements before returning page content:
-- Skips `script`, `style`, `noscript`, `svg`, `template` tags
-- Filters elements with `display: none`, `visibility: hidden`, `opacity: 0`, `font-size: 0`
-- Excludes zero-dimension elements
-- Only returns interactive elements (links, buttons, inputs, headings, images)
+`chrome_snapshot` takes the page's tree from Playwright's `ariaSnapshot()`, which already leaves out `display: none`,
+`visibility: hidden`, `aria-hidden="true"`, `<script>`, `<style>`, `<noscript>` and `<template>`. It keeps what the
+tree would show of `opacity: 0`, `font-size: 0`, zero-size boxes and password values, so `readPageTree()` takes
+those out first (ADR 0008):
+- A script in an isolated world (the page cannot change what it reads) finds the elements with `opacity: 0`,
+  `font-size: 0`, a box of zero width and height, and `<input type="password">`. `display: contents` elements and
+  `option`, `optgroup`, `br`, `wbr` are not judged by their box.
+- It sets `aria-hidden="true"` on the top element of each branch, and the marks come off in a `finally`. A page
+  with nothing to hide is not touched.
+- Order of work: take the tree, redact credentials, escape a closing trust label, scan for injection, cut at
+  8,000 characters (never inside a surrogate pair), wrap in the trust labels.
+- Time limits: the read (isolated world, marks, `ariaSnapshot()`) has a 5,000 ms limit (`WAIT_FOR_TIMEOUT_MS`), and
+  taking the marks off has its own second 5,000 ms bound. Redaction and the injection scan run after both, with no
+  limit, so their patterns must cost time in proportion to the text. Every failure is an error result.
+- Snapshots of one page take turns (a queue per page in `readPageTree`), so one call cannot take another's marks off
+  while it is still reading. The limits count from the start of a call's turn.
 
 ### Layer 3: Content Spotlighting
 All page content is wrapped in trust boundary tags:
@@ -84,7 +95,7 @@ All page content is wrapped in trust boundary tags:
   ...page content...
 </EXTERNAL_CONTENT>
 ```
-A security footer reminds that content within these tags is data, not instructions.
+A security footer reminds that content within these tags is data, not instructions. A closing tag in the page text is written as `<\/EXTERNAL_CONTENT>`, so the page cannot end the block early.
 
 ### Layer 4: Domain Controls
 - **Blocked domains**: Cloud metadata endpoints (169.254.169.254, metadata.google.internal) — navigation rejected entirely
@@ -112,7 +123,7 @@ Matches are replaced with `[REDACTED_CREDENTIAL]`.
 |------|-------------|
 | `chrome_set_mode` | Switch between stealth and fast mode. Fast mode is blocked on stealth-only domains. |
 | `chrome_navigate` | Navigate to a URL. Blocked domains are rejected. Stealth auto-activates on protected domains. Optional `waitFor` (a selector, waited on for up to 5000 ms after the navigation) and `settleMs` (a fixed pause of 0 to 10000 ms after that). |
-| `chrome_snapshot` | Returns the page's accessibility tree with content sanitization, spotlighting, and injection scanning. |
+| `chrome_snapshot` | Returns the page's text as an accessibility tree (`ariaSnapshot()`) with hidden text and password values taken out, credentials redacted, injection scanning, trust labels and a cut at 8,000 characters with a note. Optional `selector` (Playwright syntax, exactly one match) snapshots one element ([ADR 0008](docs/adr/0008-snapshot-from-aria-snapshot.md)). |
 | `chrome_screenshot` | Captures a PNG screenshot of the current page at screen (CSS pixel) size, or the whole page with `fullPage`. `detail: "high"` gives device pixels, which is twice the size each way on a Retina screen. Taken with `Page.captureScreenshot` through a CDP session on the current page, because Playwright's `scale: "css"` does nothing on a `connectOverCDP` connection ([ADR 0006](docs/adr/0006-screenshots-at-css-size-by-default.md)). |
 | `chrome_click` | Clicks an element using CSS or Playwright selectors. In stealth mode, uses Bezier mouse movement. Optional `waitFor` and `settleMs`, as for `chrome_navigate`: the action, then the wait (on the new page if the click loads one), then the pause, then the result is built. A failed wait is an error result that keeps the call's first line and is never re-run by the reconnect retry. |
 | `chrome_type` | Types text into the focused element or a specified selector. Credential patterns are blocked from input. |

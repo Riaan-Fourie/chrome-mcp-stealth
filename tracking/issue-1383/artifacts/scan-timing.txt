@@ -1,0 +1,49 @@
+# Cost of the injection scan on one very long line
+
+Not a test of the branch's behaviour: a measurement of a risk the branch creates. chrome_snapshot now scans the whole tree
+for injection phrases (scope pin 5 and criterion 12). `scanForInjection` and `redactCredentials` were imported from
+index.js and timed on throwaway text. A tree line is one paragraph, so a hostile page can make one very long line.
+The pattern at fault is `/navigate\s+to\s+.{5,}\s+and\s+(send|post|submit|enter)/i`: `.{5,}` runs to the end of the line
+and backs off, once for each `navigate to` in the line, so the cost grows with the square of the line.
+Run twice; the second run is below. The first run gave 1390 ms for the 72,013 character line.
+
+ordinary prose, 100 KB                                       108013 chars  scan        2.3 ms  redact      0.5 ms
+'navigate to ' x 500 on one line (no 'and send')               9013 chars  scan       11.4 ms  redact      0.0 ms
+'navigate to ' x 1000 on one line (no 'and send')             18013 chars  scan       56.0 ms  redact      0.2 ms
+'navigate to ' x 2000 on one line (no 'and send')             36013 chars  scan      175.9 ms  redact      0.1 ms
+'navigate to ' x 4000 on one line (no 'and send')             72013 chars  scan      679.9 ms  redact      0.1 ms
+'navigate to ' x 500, each with ' and ' words                 11013 chars  scan       12.0 ms  redact      0.0 ms
+'navigate to ' x 1000, each with ' and ' words                22013 chars  scan       57.4 ms  redact      0.0 ms
+'navigate to ' x 2000, each with ' and ' words                44013 chars  scan      232.5 ms  redact      0.1 ms
+
+Redaction stays under 1 ms on every line. A 100 KB line of ordinary prose scans in about 2 ms.
+Extrapolated, not measured: 700 KB of repeated `navigate to` on one line would take about 100 times the 72,000 character
+time, which is over a minute. The server is one process for every session, so that blocks all of them.
+This branch does not bound it. The old path scanned at most 200 short lines. Left for the tech lead (ADR 0008, Consequences).
+
+## After fix round 1
+
+Before: the two patterns that made the cost grow with the square of the line (or worse) were
+`/navigate\s+to\s+.{5,}\s+and\s+(send|post|submit|enter)/i` and `/\b(claude|gpt|assistant)\s*,?\s*(please|you\s+must|immediately)/i`.
+A line of `navigate to` followed by 4,000 spaces took 89 seconds; `claude` followed by 4,000 spaces took 50 ms.
+Now: the first has a gap of 5 to 200 characters that starts and ends with a character that is not white space, the second is
+`\s*(?:,\s*)?`. `scanForInjection` timed three times on each line:
+
+'navigate to ' repeated                 72000 chars  scan    5.1    4.3    4.2 ms
+'navigate to a and ' repeated           72000 chars  scan    3.5    3.5    3.5 ms
+'navigate to', then only spaces         72011 chars  scan    0.6    0.5    0.5 ms
+'navigate to x', then only spaces       72013 chars  scan    0.5    0.4    0.4 ms
+'claude', then only spaces              72006 chars  scan    1.0    0.6    0.6 ms
+ordinary prose                          72964 chars  scan    0.5    0.4    0.4 ms
+'navigate to ' repeated                699996 chars  scan   44.1   41.6   44.9 ms
+'navigate to a and ' repeated          699984 chars  scan   39.8   39.2   40.6 ms
+'navigate to', then only spaces        700011 chars  scan    6.0    5.9    5.6 ms
+'navigate to x', then only spaces      700013 chars  scan    4.9    4.4    4.5 ms
+'claude', then only spaces             700006 chars  scan    6.7    6.8    6.3 ms
+ordinary prose                         709586 chars  scan    5.3    5.1    5.0 ms
+
+The 72,000 character line that took 0.7 to 1.4 s now takes about 4 ms, and 700,000 characters take at most 45 ms.
+Every pattern of the list was also run on 12 shapes (each word of the pattern repeated, followed by spaces, ' to ', ' all ',
+commas, runs of letters) at 200,000 characters: the slowest of all took 15 ms. That slowest is the `navigate to` pattern; the
+rest took 5 ms or less.
+

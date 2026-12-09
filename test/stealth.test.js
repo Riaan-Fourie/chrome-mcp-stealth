@@ -9,7 +9,6 @@ import {
   gaussian,
   gaussianDelay,
   cubicBezier,
-  getAccessibilityTree,
   STEALTH_ONLY_DOMAINS,
 } from "../index.js";
 
@@ -192,62 +191,6 @@ describe("cubicBezier", () => {
     const result = cubicBezier(0.5, -100, -50, 50, 100);
     assert.equal(typeof result, "number");
     assert.ok(!Number.isNaN(result));
-  });
-});
-
-// ============================================================
-// Accessibility Tree Formatting
-// ============================================================
-
-describe("getAccessibilityTree", () => {
-  it("returns empty string for null input", () => {
-    assert.equal(getAccessibilityTree(null), "");
-  });
-
-  it("formats a simple node", () => {
-    const snapshot = { role: "button", name: "Submit" };
-    const result = getAccessibilityTree(snapshot);
-    assert.ok(result.includes('button "Submit"'));
-  });
-
-  it("handles nested children", () => {
-    const snapshot = {
-      role: "navigation",
-      name: "Main",
-      children: [
-        { role: "link", name: "Home", url: "https://example.com" },
-        { role: "link", name: "About" },
-      ],
-    };
-    const result = getAccessibilityTree(snapshot);
-    assert.ok(result.includes("navigation"));
-    assert.ok(result.includes("Home"));
-    assert.ok(result.includes("About"));
-  });
-
-  it("includes value when present", () => {
-    const snapshot = { role: "textbox", name: "Email", value: "test@example.com" };
-    const result = getAccessibilityTree(snapshot);
-    assert.ok(result.includes("[value: test@example.com]"));
-  });
-
-  it("marks focused elements", () => {
-    const snapshot = { role: "textbox", name: "Search", focused: true };
-    const result = getAccessibilityTree(snapshot);
-    assert.ok(result.includes("[focused]"));
-  });
-
-  it("skips generic/none roles without name", () => {
-    const snapshot = { role: "none", children: [{ role: "button", name: "OK" }] };
-    const result = getAccessibilityTree(snapshot);
-    assert.ok(!result.includes("none"));
-    assert.ok(result.includes("button"));
-  });
-
-  it("includes URLs for links", () => {
-    const snapshot = { role: "link", name: "Home", url: "https://example.com" };
-    const result = getAccessibilityTree(snapshot);
-    assert.ok(result.includes("(https://example.com)"));
   });
 });
 

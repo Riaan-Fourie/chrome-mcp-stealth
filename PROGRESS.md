@@ -2,6 +2,26 @@
 
 Session log. One short entry per work session.
 
+## 2026-12-09 - Snapshot returns the real page tree (Jarvis #1383)
+
+- `chrome_snapshot` called `page.accessibility.snapshot()`, which does not exist in Playwright 1.58.2, and a `catch`
+  returned a list of links with no page text. Now it returns `locator(selector || "body").ariaSnapshot()`, with
+  the trust labels, injection flags and redaction kept, and an optional `selector` (exactly one match).
+- The content is cut at 8,000 characters (never inside a surrogate pair) with a note outside the labelled block.
+  Order: tree, redact, escape a closing trust label, scan, cut, wrap. The read has a 5,000 ms limit
+  (`WAIT_FOR_TIMEOUT_MS`); taking the marks off has its own second 5,000 ms bound; redaction and the scan after them
+  have no limit. Every failure is an error result; the fallback `catch` and the two dead functions are deleted.
+- Hidden text (`opacity: 0`, `font-size: 0`, a zero-size box) and password values are taken out with a temporary
+  `aria-hidden`, set from an isolated world and removed in a `finally` (ADR 0008).
+- A page cannot close the `EXTERNAL_CONTENT` block early: a closing tag in its text is escaped.
+- Fix round 1 (review of the first build): two snapshots of one tab at once no longer share marks (a queue per page in
+  `readPageTree`); a read that loses its 5,000 ms race sets a `cancelled` flag so it sends no marks late; the
+  injection scan reads the whole tree, so `navigate to ... and send` (gap 5 to 200 characters) and `claude, please`
+  are rewritten to cost time in proportion to the line. The ADR now records that the mark is also written on
+  stealth-only domains and that a page's `MutationObserver` can strip the marks. See ADR 0008.
+- Tests: `test/snapshot-tree.test.js` (a throwaway headless browser and a local issue-shaped page). Not deployed:
+  new sessions pick it up after the merge.
+
 ## 2026-12-09 - Navigate and click can wait inside the call (Jarvis #1382)
 
 - `chrome_navigate` and `chrome_click` take an optional `waitFor` (a selector) and `settleMs` (a pause, 0 to

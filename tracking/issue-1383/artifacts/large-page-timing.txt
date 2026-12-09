@@ -1,0 +1,16 @@
+# chrome_snapshot on very large pages
+
+The server's own functions in a test process, one session over an in-memory transport, a throwaway headless browser and
+a local page of N rows. Each row is `<div><span>row N</span><b>x</b><i style="opacity:0">h</i></div>`, so each row has one
+element that gets marked (opacity 0). "bare ariaSnapshot" is Playwright's own call on the body, timed on the same page
+just before; chrome_snapshot adds the walk, the marks, the redaction, the scan, the cut and the unmarking. The limit for
+the whole call is 5,000 ms. Run twice on a busy machine (the full suite was not running); the second run is below.
+The first run gave 117, 527, 1082 and 2618 ms for chrome_snapshot.
+
+   8004 elements (2000 rows, each with one opacity:0 child): bare ariaSnapshot 200 ms (20897 chars); chrome_snapshot 221 ms, error=false
+  40004 elements (10000 rows, each with one opacity:0 child): bare ariaSnapshot 707 ms (108897 chars); chrome_snapshot 750 ms, error=false
+  80004 elements (20000 rows, each with one opacity:0 child): bare ariaSnapshot 1351 ms (228897 chars); chrome_snapshot 2014 ms, error=false
+ 160004 elements (40000 rows, each with one opacity:0 child): bare ariaSnapshot 2598 ms (468897 chars); chrome_snapshot 4339 ms, error=false
+
+The largest page (160,004 elements, 40,000 of them marked) came within about 0.7 s of the limit on the second run. A page
+that size can time out; the error is the timeout error, not a partial snapshot.
