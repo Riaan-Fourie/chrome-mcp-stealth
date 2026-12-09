@@ -113,7 +113,7 @@ Matches are replaced with `[REDACTED_CREDENTIAL]`.
 | `chrome_set_mode` | Switch between stealth and fast mode. Fast mode is blocked on stealth-only domains. |
 | `chrome_navigate` | Navigate to a URL. Blocked domains are rejected. Stealth auto-activates on protected domains. |
 | `chrome_snapshot` | Returns the page's accessibility tree with content sanitization, spotlighting, and injection scanning. |
-| `chrome_screenshot` | Captures a PNG screenshot of the current page (supports full-page capture). |
+| `chrome_screenshot` | Captures a PNG screenshot of the current page at screen (CSS pixel) size, or the whole page with `fullPage`. `detail: "high"` gives device pixels, which is twice the size each way on a Retina screen. Taken with `Page.captureScreenshot` through a CDP session on the current page, because Playwright's `scale: "css"` does nothing on a `connectOverCDP` connection ([ADR 0006](docs/adr/0006-screenshots-at-css-size-by-default.md)). |
 | `chrome_click` | Clicks an element using CSS or Playwright selectors. In stealth mode, uses Bezier mouse movement. |
 | `chrome_type` | Types text into the focused element or a specified selector. Credential patterns are blocked from input. |
 | `chrome_tabs` | List, switch, create, or close browser tabs. Stealth is enforced when switching to protected domains. |

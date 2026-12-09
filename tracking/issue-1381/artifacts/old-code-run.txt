@@ -1,0 +1,259 @@
+# Criterion 10: the new tests against the unchanged index.js of origin/main
+
+Command (in a scratch worktree of origin/main, detached, with this branch's test file and fixture copied in and
+node_modules linked; `git diff origin/main -- index.js` was empty there):
+
+    CDP_ENDPOINT=http://127.0.0.1:9 node --test --test-concurrency=1 test/screenshot-scale.test.js
+
+Result: 18 tests, 6 pass, 12 fail. Criteria 1, 2, 5, 6 and 9 fail, as required. Criteria 3, 4 and 8 pass on the old
+code, as the tracking file allows. Criterion 7 fails on the old code too: the old default image is twice the
+page height. The parity tests (a scrolled viewport, the four bands of a tall page) pass on the old code, as they
+should: they check what the old code already did. The pinch-zoom test fails on the old code (default size).
+Paths are shortened to <repo> and <old-main>.
+
+---- output ----
+▶ chrome_screenshot size at page ratio 2
+  ✖ criterion 1: the default shot is innerWidth by innerHeight (fast mode) (609.029542ms)
+  ✖ criterion 1: the default shot is innerWidth by innerHeight (stealth mode) (961.02875ms)
+  ✖ criterion 2: a default full-page shot is the page's CSS width and full CSS height (1737.892208ms)
+  ✔ criterion 4: detail high is twice innerWidth by twice innerHeight (256.581834ms)
+  ✖ criterion 5: detail high with fullPage covers the same area as the default, at twice the size (871.907375ms)
+  ✖ criterion 6: detail "low" is an error that names detail and "high" (205.066375ms)
+  ✖ criterion 6: detail "HIGH" is an error that names detail and "high" (202.451ms)
+  ✖ criterion 6: detail "" is an error that names detail and "high" (198.398ms)
+  ✖ criterion 6: detail 1 is an error that names detail and "high" (172.209666ms)
+  ✖ criterion 7: a full-page shot is of the session's tab (its page 3000 high, the unowned tab 1000) (707.845792ms)
+  ✖ criterion 7: a full-page shot is of the session's tab (its page 1000 high, the unowned tab 3000) (337.634708ms)
+  ✔ criterion 8: a default call returns one image item, image/png, a base64 PNG (191.693084ms)
+  ✔ a scrolled page's shot shows the scrolled area, not the top (352.816708ms)
+  ✔ a full-page shot holds the whole page, all four bands (default) (917.233125ms)
+  ✔ a full-page shot holds the whole page, all four bands (detail high) (849.355083ms)
+  ✖ a pinch-zoomed page still gives innerWidth by innerHeight, and twice that with detail high (273.493ms)
+✖ chrome_screenshot size at page ratio 2 (9475.548166ms)
+▶ chrome_screenshot size at page ratio 1
+  ✔ criterion 3: with ratio 1 the default and detail high are the same size, innerWidth by innerHeight (546.586167ms)
+✔ chrome_screenshot size at page ratio 1 (838.781667ms)
+▶ chrome_screenshot in tools/list
+  ✖ criterion 9: fullPage is unchanged, detail is optional and allows only high, the description says when (3.431584ms)
+✖ chrome_screenshot in tools/list (14.637ms)
+ℹ tests 18
+ℹ suites 3
+ℹ pass 6
+ℹ fail 12
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10903.612041
+
+✖ failing tests:
+
+test at <old-main>/test/screenshot-scale.test.js:188:5
+✖ criterion 1: the default shot is innerWidth by innerHeight (fast mode) (609.029542ms)
+  AssertionError [ERR_ASSERTION]: image width: got 1600, expected 800 (within 1)
+      at near (<old-main>/test/screenshot-scale.test.js:41:10)
+      at <old-main>/test/screenshot-scale.test.js:194:7
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1535:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:188:5
+✖ criterion 1: the default shot is innerWidth by innerHeight (stealth mode) (961.02875ms)
+  AssertionError [ERR_ASSERTION]: image width: got 1600, expected 800 (within 1)
+      at near (<old-main>/test/screenshot-scale.test.js:41:10)
+      at <old-main>/test/screenshot-scale.test.js:194:7
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:199:3
+✖ criterion 2: a default full-page shot is the page's CSS width and full CSS height (1737.892208ms)
+  AssertionError [ERR_ASSERTION]: image width: got 1570, expected 785 (within 2)
+      at near (<old-main>/test/screenshot-scale.test.js:41:10)
+      at <old-main>/test/screenshot-scale.test.js:205:5
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:218:3
+✖ criterion 5: detail high with fullPage covers the same area as the default, at twice the size (871.907375ms)
+  AssertionError [ERR_ASSERTION]: high width against twice the default width: got 1600, expected 3200 (within 2)
+      at near (<old-main>/test/screenshot-scale.test.js:41:10)
+      at <old-main>/test/screenshot-scale.test.js:229:5
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:235:5
+✖ criterion 6: detail "low" is an error that names detail and "high" (205.066375ms)
+  AssertionError [ERR_ASSERTION]: the result is flagged as an error
+  + actual - expected
+  
+  + undefined
+  - true
+  
+      at <old-main>/test/screenshot-scale.test.js:238:14
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:235:5
+✖ criterion 6: detail "HIGH" is an error that names detail and "high" (202.451ms)
+  AssertionError [ERR_ASSERTION]: the result is flagged as an error
+  + actual - expected
+  
+  + undefined
+  - true
+  
+      at <old-main>/test/screenshot-scale.test.js:238:14
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:235:5
+✖ criterion 6: detail "" is an error that names detail and "high" (198.398ms)
+  AssertionError [ERR_ASSERTION]: the result is flagged as an error
+  + actual - expected
+  
+  + undefined
+  - true
+  
+      at <old-main>/test/screenshot-scale.test.js:238:14
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:235:5
+✖ criterion 6: detail 1 is an error that names detail and "high" (172.209666ms)
+  AssertionError [ERR_ASSERTION]: the result is flagged as an error
+  + actual - expected
+  
+  + undefined
+  - true
+  
+      at <old-main>/test/screenshot-scale.test.js:238:14
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:249:5
+✖ criterion 7: a full-page shot is of the session's tab (its page 3000 high, the unowned tab 1000) (707.845792ms)
+  AssertionError [ERR_ASSERTION]: default image height is the session's page: got 6000, expected 3000 (within 2)
+      at near (<old-main>/test/screenshot-scale.test.js:41:10)
+      at <old-main>/test/screenshot-scale.test.js:258:9
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:249:5
+✖ criterion 7: a full-page shot is of the session's tab (its page 1000 high, the unowned tab 3000) (337.634708ms)
+  AssertionError [ERR_ASSERTION]: default image height is the session's page: got 2000, expected 1000 (within 2)
+      at near (<old-main>/test/screenshot-scale.test.js:41:10)
+      at <old-main>/test/screenshot-scale.test.js:258:9
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:302:3
+✖ a pinch-zoomed page still gives innerWidth by innerHeight, and twice that with detail high (273.493ms)
+  AssertionError [ERR_ASSERTION]: default width: got 1600, expected 800 (within 1)
+      at near (<old-main>/test/screenshot-scale.test.js:41:10)
+      at <old-main>/test/screenshot-scale.test.js:309:7
+      at async Object.withSession (<old-main>/test/screenshot-scale.test.js:159:18)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <old-main>/test/screenshot-scale.test.js:356:3
+✖ criterion 9: fullPage is unchanged, detail is optional and allows only high, the description says when (3.431584ms)
+  AssertionError [ERR_ASSERTION]: detail is in the schema
+      at TestContext.<anonymous> (<old-main>/test/screenshot-scale.test.js:361:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1127:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1535:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:789:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

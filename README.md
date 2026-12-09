@@ -44,7 +44,7 @@ Additionally, all output is scanned for credential patterns (API keys, tokens, J
 | `chrome_set_mode` | Switch between stealth/fast mode |
 | `chrome_navigate` | Navigate to URL |
 | `chrome_snapshot` | Get sanitized accessibility tree |
-| `chrome_screenshot` | Take PNG screenshot |
+| `chrome_screenshot` | Take PNG screenshot at screen (CSS pixel) size; `detail: "high"` for device pixels; `fullPage` for the whole page |
 | `chrome_click` | Click element (Bezier mouse in stealth) |
 | `chrome_type` | Type text (Gaussian delays in stealth) |
 | `chrome_tabs` | List/switch/create/close tabs |
