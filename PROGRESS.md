@@ -9,7 +9,7 @@ Session log. One short entry per work session.
   The wait is `page.waitForSelector` for up to 5000 ms (`WAIT_FOR_TIMEOUT_MS`, one named constant); success adds
   `Found: <selector>`. No timeout argument: `chrome_wait` stays for longer waits.
 - A wait that times out or fails is an error result that keeps the call's first line and says the action
-  already happened. It carries a marker so the whole-call reconnect retry never runs the click twice. Bad
+  already happened. It carries a marker so the whole-call reconnect retry never runs the click twice (ADR 0007). Bad
   argument values are refused before the action. Blocked domains, Teams refusals and a click with no tab return
   as before.
 - Tests: `test/wait-in-call.test.js` (a throwaway headless browser and a local site; each wait is measured against

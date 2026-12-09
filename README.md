@@ -138,10 +138,11 @@ pause starts once the element is visible.
 
 The wait gives up after 5000 ms. There is no timeout argument: for a longer wait, call `chrome_wait` with
 `timeout`. If the element is not visible by then, or `waitFor` is not a usable selector, the call returns an
-error result. Its text starts with the call's usual first line (`Navigated to <url>` or `Clicked: <selector>`),
-then names `waitFor` and the selector, and for a timeout says `timed out after 5000ms`. The navigation or click
-has already happened, so do not repeat it. No `settleMs` pause is paid after a failure. The server never re-runs
-such a call, whatever the text says. A wrong kind of value (an empty or non-string `waitFor`, a `settleMs` that
+error result. Its text is `Error:` and the call's usual first line (`Navigated to <url>` or
+`Clicked: <selector>`), then a line that names `waitFor` and the selector and, for a timeout, says
+`timed out after 5000ms`. The navigation or click has already happened, so do not repeat it. No `settleMs` pause
+is paid after a failure. The server never re-runs such a call, whatever the text says
+([ADR 0007](docs/adr/0007-a-failed-wait-after-an-action-is-never-re-run.md)). A wrong kind of value (an empty or non-string `waitFor`, a `settleMs` that
 is negative or not a number) is refused before the action runs, and the error names the argument. A blocked
 domain, a Teams refusal and a click with no tab return as before, without waiting.
 

@@ -281,7 +281,7 @@ describe("navigate and click wait inside the call", { skip: BROWSER ? false : "n
   test("criterion 10: a settleMs above 10000 pauses 10000 ms and no more, and says so; the schema declares the maximum", async () => {
     const tools = (await (await connect("c10-list")).client.listTools()).tools;
     for (const name of ["chrome_navigate", "chrome_click"]) {
-      assert.equal(tools.find((t) => t.name === name).inputSchema.properties.settleMs.maximum, 10000, `${name}: settleMs maximum`);
+      assert.equal(tools.find((t) => t.name === name).inputSchema.properties.settleMs?.maximum, 10000, `${name}: settleMs maximum`);
     }
     // Each call takes about 10 seconds, so both run at once, in two sessions.
     await Promise.all([
@@ -388,7 +388,7 @@ describe("navigate and click wait inside the call", { skip: BROWSER ? false : "n
   // The error is raised after the action ran. An error that mentions a lost
   // connection used to make createMcpServer re-run the whole call, which would
   // click or navigate a second time.
-  test("a failed wait is never re-run, even when its text or the browser's error holds a phrase that makes a call re-run", async () => {
+  test("a failed wait whose text holds a phrase that makes a call re-run is not re-run", async () => {
     await withSession("rerun-text", async (s) => {
       // The browser's own message for this selector quotes it, so it holds "disconnected".
       await s.call("chrome_navigate", { url: site.url("/plain") });
@@ -397,6 +397,9 @@ describe("navigate and click wait inside the call", { skip: BROWSER ? false : "n
       assert.ok(text(result).includes("disconnected") && text(result).includes("Clicked: #count"), text(result));
       assert.equal(await s.clicks(), 1, "the click happened once, not again after a reconnect");
     });
+  });
+
+  test("a wait that fails because its tab was closed is not re-run", async () => {
     await withSession("rerun-closed", async (s) => {
       // The tab is closed from outside while the call waits: Playwright says the page "has been closed".
       const tag = "rerun-closed";

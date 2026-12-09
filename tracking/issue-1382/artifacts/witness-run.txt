@@ -1,0 +1,139 @@
+What a caller sees: the real results of chrome_navigate and chrome_click on this branch.
+
+How: the branch's index.js in a test process, one session over an in-memory MCP transport, against a throwaway
+headless Chromium on its own profile and a free port. A small local site answers to site.test on 127.0.0.1. Fast
+mode. The agent Chrome, the shared server and every other running server were not touched. The script is a throwaway
+and is not committed; the committed tests are in test/wait-in-call.test.js. "page check" lines read the page itself.
+
+## 0. open the tab (today's text, no new arguments)
+call: chrome_navigate {"url":"http://site.test:63480/plain"}
+took: 155 ms, isError: false
+result:
+  | Navigated to http://site.test:63480/plain
+  | Title: Plain
+  | Mode: fast
+
+## 1. navigate, waitFor a late element (it shows 1500 ms after load)
+call: chrome_navigate {"url":"http://site.test:63480/late?ms=1500","waitFor":"#late"}
+took: 1866 ms, isError: false
+result:
+  | Navigated to http://site.test:63480/late?ms=1500
+  | Title: Orders
+  | Mode: fast
+  | Found: #late
+
+page check: #late visible now = true
+
+## 2. navigate to the same page with no waitFor (control: returns at once)
+call: chrome_navigate {"url":"http://site.test:63480/late?ms=1500"}
+took: 12 ms, isError: false
+result:
+  | Navigated to http://site.test:63480/late?ms=1500
+  | Title: Orders
+  | Mode: fast
+
+page check: #late in the page now = false
+
+## 3. click a reveal button, waitFor the panel it shows 1000 ms later
+call: chrome_navigate {"url":"http://site.test:63480/reveal?ms=1000"}
+took: 12 ms, isError: false
+result:
+  | Navigated to http://site.test:63480/reveal?ms=1000
+  | Title: Reveal
+  | Mode: fast
+
+## 3b.
+call: chrome_click {"selector":"#reveal","waitFor":"#panel"}
+took: 1402 ms, isError: false
+result:
+  | Clicked: #reveal
+  | URL: http://site.test:63480/reveal?ms=1000
+  | Mode: fast
+  | Found: #panel
+
+page check: clicks = 1, panel visible = true
+
+## 4. click a link to a slow page, waitFor an element of the new page
+call: chrome_navigate {"url":"http://site.test:63480/link?ms=1200"}
+took: 46 ms, isError: false
+result:
+  | Navigated to http://site.test:63480/link?ms=1200
+  | Title: Link
+  | Mode: fast
+
+## 4b.
+call: chrome_click {"selector":"#go","waitFor":"#slow"}
+took: 1413 ms, isError: false
+result:
+  | Clicked: #go
+  | URL: http://site.test:63480/slow?ms=1200
+  | Mode: fast
+  | Found: #slow
+
+## 5. settleMs 1500 on a plain navigate
+call: chrome_navigate {"url":"http://site.test:63480/plain","settleMs":1500}
+took: 1526 ms, isError: false
+result:
+  | Navigated to http://site.test:63480/plain
+  | Title: Plain
+  | Mode: fast
+
+## 6. waitFor and settleMs 800 together (element shows 1000 ms after load)
+call: chrome_navigate {"url":"http://site.test:63480/late?ms=1000","waitFor":"#late","settleMs":800}
+took: 2117 ms, isError: false
+result:
+  | Navigated to http://site.test:63480/late?ms=1000
+  | Title: Orders
+  | Mode: fast
+  | Found: #late
+
+## 7. a selector that never shows (navigate)
+call: chrome_navigate {"url":"http://site.test:63480/plain","waitFor":"#never","settleMs":3000}
+took: 5010 ms, isError: true
+result:
+  | Error: Navigated to http://site.test:63480/plain
+  | waitFor "#never" timed out after 5000ms: the element was not visible. The navigation already happened. For a longer wait, call chrome_wait with a timeout.
+
+## 8. a selector that never shows (click)
+call: chrome_click {"selector":"#count","waitFor":"#never"}
+took: 5036 ms, isError: true
+result:
+  | Error: Clicked: #count
+  | waitFor "#never" timed out after 5000ms: the element was not visible. The click already happened, so do not click again. For a longer wait, call chrome_wait with a timeout.
+
+page check: clicks = 1
+
+## 9. a waitFor that is not a valid selector (click)
+call: chrome_click {"selector":"#count","waitFor":"##(("}
+took: 115 ms, isError: true
+result:
+  | Error: Clicked: #count
+  | waitFor "##((" failed: page.waitForSelector: Unexpected token "#" while parsing css selector "##((". Did you mean to CSS.escape it? The click already happened, so do not click again.
+
+## 10. an empty waitFor
+call: chrome_navigate {"url":"http://site.test:63480/second","waitFor":""}
+took: 1 ms, isError: true
+result:
+  | Error: chrome_navigate: "waitFor" must be a selector (a non-empty string) or left out, got "".
+
+## 11. a negative settleMs
+call: chrome_click {"selector":"#count","settleMs":-5}
+took: 1 ms, isError: true
+result:
+  | Error: chrome_click: "settleMs" must be a number of milliseconds from 0 to 10000, or left out, got -5.
+
+## 12. a blocked domain with both arguments
+call: chrome_navigate {"url":"http://169.254.169.254/latest/meta-data/","waitFor":"#x","settleMs":3000}
+took: 0 ms, isError: false
+result:
+  | BLOCKED: Navigation to 169.254.169.254 not allowed.
+
+## 13. settleMs far above the cap
+call: chrome_navigate {"url":"http://site.test:63480/plain","settleMs":60000}
+took: 10045 ms, isError: false
+result:
+  | Navigated to http://site.test:63480/plain
+  | Title: Plain
+  | Mode: fast
+  | Note: settleMs capped at 10000 (asked for 60000).
+
