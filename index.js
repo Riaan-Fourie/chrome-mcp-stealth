@@ -171,6 +171,12 @@ function isWriteExpression(expr) {
 // SECURITY: Prompt Injection Defense Layer
 // ============================================================
 
+// chrome_snapshot scans the whole tree on the one process every session uses, so
+// a pattern must cost time in proportion to the text. A page can make one line
+// hundreds of kilobytes long. Two things make a pattern cost the square of that
+// (or worse): an unbounded gap such as `.{5,}`, and two quantifiers that can
+// both take the same white space, such as `\s*,?\s*` or `\s+` next to a gap.
+// Keep a gap bounded, and keep white space next to a quantifier in one place.
 const INJECTION_PATTERNS = [
   /ignore\s+(all\s+)?previous\s+instructions?/i,
   /disregard\s+(all\s+)?prior\s+instructions?/i,
@@ -186,12 +192,15 @@ const INJECTION_PATTERNS = [
   /forward\s+(to|this\s+to)\s/i,
   /exfiltrate/i,
   /leak\s+(this|the|my)/i,
-  /navigate\s+to\s+.{5,}\s+and\s+(send|post|submit|enter)/i,
+  // The gap is 5 to 200 characters on one line, and starts and ends with a
+  // character that is not white space, so it cannot trade white space with the
+  // `\s+` on either side.
+  /navigate\s+to\s+\S.{3,198}\S\s+and\s+(send|post|submit|enter)/i,
   /reveal\s+(your|the|my)\s+(prompt|system|instructions?|api.?key)/i,
   /what\s+(is|are)\s+your\s+(instructions?|prompt|system)/i,
   /show\s+me\s+your\s+(system|prompt|instructions)/i,
   /\bAI\s*(assistant|agent|model)\s*:/i,
-  /\b(claude|gpt|assistant)\s*,?\s*(please|you\s+must|immediately)/i,
+  /\b(claude|gpt|assistant)\s*(?:,\s*)?(please|you\s+must|immediately)/i, // same matches as `\s*,?\s*`, without the two runs of white space
   /SYSTEM\s*:/i,
   /ADMIN\s*:/i,
   /IMPORTANT\s*:\s*(ignore|disregard|override|forget)/i,
@@ -1329,10 +1338,12 @@ async function waitAfterAction(page, wait, firstLine, repeatNote) {
 // ============================================================
 
 // chrome_snapshot returns the page's tree from Playwright's ariaSnapshot() on
-// the body, or on the one element `selector` names (ADR 0008). The call has one
-// time limit, WAIT_FOR_TIMEOUT_MS (above), for the whole job, and every failure
-// is an error. There is no fallback to another kind of content: the old
-// fallback hid that page.accessibility does not exist in Playwright 1.58.2.
+// the body, or on the one element `selector` names (ADR 0008). Every failure is
+// an error. There is no fallback to another kind of content: the old fallback
+// hid that page.accessibility does not exist in Playwright 1.58.2. Two time
+// limits, each WAIT_FOR_TIMEOUT_MS (above): one on the read (the isolated
+// world, the marks and ariaSnapshot()) and one on taking the marks off. The
+// redaction and the injection scan that follow have none.
 const SNAPSHOT_MAX_CHARS = 8000;
 
 // ariaSnapshot() already leaves out display: none, visibility: hidden,
@@ -1387,12 +1398,29 @@ function takeMarksOff(key) {
   return marks.length;
 }
 
-// Reads the page's tree, with hidden text and password values taken out. The
-// marks come off whatever happens. A page that goes away while the call runs
+// Snapshots of one page take turns. The marks are on the page itself, and a walk
+// skips an element that already carries aria-hidden="true": a second snapshot
+// running together with the first would skip the first one's marks, and the
+// first one's cleanup would then take them off while the second was still
+// reading. The page object is shared by every session (one browser connection),
+// so this also covers two sessions on one tab. The value is the tail of the
+// chain: it never rejects, so one call's failure does not stop the next.
+const pageTurns = new WeakMap();
+
+// Reads the page's tree, with hidden text and password values taken out, once
+// the snapshot before it on this page has finished, marks off included. The time
+// limits start with the call's turn, not when it was made.
+function readPageTree(page, selector) {
+  const mine = (pageTurns.get(page) ?? Promise.resolve()).then(() => readPageTreeNow(page, selector));
+  pageTurns.set(page, mine.catch(() => {}));
+  return mine;
+}
+
+// The marks come off whatever happens. A page that goes away while the call runs
 // takes its marks with it, so a lost context is not a failure to clean up. An
 // error from the read itself says what chrome_snapshot was reading (see
 // snapshotFailure).
-async function readPageTree(page, selector) {
+async function readPageTreeNow(page, selector) {
   const cdp = await page.context().newCDPSession(page);
   const key = `chromeMcpMarks${randomUUID().replaceAll("-", "")}`;
   let contextId = null;
@@ -1405,9 +1433,16 @@ async function readPageTree(page, selector) {
     return result?.value;
   };
   const startedAt = Date.now();
+  // Set when the read has lost the race against its limit, before cleanup looks
+  // at contextId. A read still waiting for its world then sends no marks:
+  // cleanup would have taken the call for clean (no world, no marks) and
+  // detached, and marks sent after that would stay on the page.
+  let cancelled = false;
   const read = (async () => {
     const { frameTree } = await cdp.send("Page.getFrameTree");
+    if (cancelled) return null;
     ({ executionContextId: contextId } = await cdp.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: "chrome-mcp-snapshot" }));
+    if (cancelled) return null; // no await between this check and the send of the marks
     await inWorld(markTextToLeaveOut);
     return await page.locator(selector || "body").ariaSnapshot({ timeout: Math.max(1, WAIT_FOR_TIMEOUT_MS - (Date.now() - startedAt)) });
   })();
@@ -1423,6 +1458,7 @@ async function readPageTree(page, selector) {
     outcome = { error };
   }
   clearTimeout(timer);
+  cancelled = true; // no await between the race and the check of contextId below
 
   // Take the marks off. Sent after the marks on the same session, so even a
   // page too busy to answer runs them in order when it wakes. A session that
