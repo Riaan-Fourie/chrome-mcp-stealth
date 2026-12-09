@@ -336,6 +336,17 @@ describe("chrome_screenshot size at page ratio 2", { skip: SKIP, timeout: 240000
       await cdp.detach().catch(() => {});
     }
   }));
+});
+
+// A page that redefines what its own scripts read (finding on #1381). It has its
+// own browser, so a hang or slow capture in the other tests' browser cannot
+// reach it, and its tall page is smaller (CI's Chrome stalled on repeated large
+// full-page captures, see tracking/issue-1381/artifacts/fix-round-1.txt).
+describe("chrome_screenshot with a page that lies about itself", { skip: SKIP, timeout: 240000 }, () => {
+  const TALL = 1200;
+  let rig;
+  before(async () => { hush(); rig = await startRig("liar", { deviceScaleFactor: 2, windowSize: [800, 600] }); }, { timeout: 90000 });
+  after(async () => { try { await rig?.stop(); } finally { unhush(); } });
 
   // The page's own scripts see the lies below. The shot must still be the size
   // the browser has: the ratio and the window size are read where the page's
@@ -376,22 +387,22 @@ describe("chrome_screenshot size at page ratio 2", { skip: SKIP, timeout: 240000
     }));
 
     test(`a page that lies about its ${lie} still gets a full-page shot of the whole page, at both sizes`, () => rig.withSession(async (s) => {
-      await s.navigate(liar("&h=2400"));
+      await s.navigate(liar("&h=1200"));
       await checkTheLie(s);
       const before = await s.pageNumbers(); // scroll size is not one of the lies
-      assert.equal(before.scrollHeight, 2400);
+      assert.equal(before.scrollHeight, TALL);
       const normal = await s.shot({ fullPage: true });
       near(normal.width, before.scrollWidth, 2, "default width");
-      near(normal.height, 2400, 2, "default height");
+      near(normal.height, TALL, 2, "default height");
       const after = await s.pageNumbers(); // the first full-page shot may hide the headless scrollbar
       const high = await s.shot({ fullPage: true, detail: "high" });
       near(high.width, 2 * after.scrollWidth, 2, "high width");
-      near(high.height, 2 * 2400, 2, "high height");
+      near(high.height, 2 * TALL, 2, "high height");
     }));
   }
 
   // DIAGNOSTIC, TEMPORARY (to be removed): where does the fonts-lie full-page shot hang in CI?
-  for (const path of ["/liar?lie=fonts&h=2400", "/liar?lie=size&h=2400", "/tall?h=2400"]) {
+  for (const path of ["/liar?lie=fonts&h=1200", "/liar?lie=size&h=1200", "/tall?h=1200"]) {
     test(`ZZ diagnostic ${path}`, () => rig.withSession(async (s) => {
       const lines = [];
       const timed = async (label, promise) => {
@@ -417,6 +428,10 @@ describe("chrome_screenshot size at page ratio 2", { skip: SKIP, timeout: 240000
             const shot = await timed(`r${round} captureScreenshot full page scale ${scale}`, cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height: size.height, scale } }));
             lines.push(`r${round} scale ${scale} -> ${shot?.data ? Buffer.from(shot.data, "base64").readUInt32BE(16) + "x" + Buffer.from(shot.data, "base64").readUInt32BE(20) : "no data"}`);
           }
+        }
+        for (const n of [1, 2]) {
+          const buf = await timed(`playwright page.screenshot fullPage #${n}`, s.session.page.screenshot({ fullPage: true, type: "png", timeout: 20000 }));
+          lines.push(`playwright #${n} -> ${buf ? buf.readUInt32BE(16) + "x" + buf.readUInt32BE(20) : "no data"}`);
         }
       } finally { await cdp.detach().catch(() => {}); }
       assert.fail("\n" + lines.join("\n"));
