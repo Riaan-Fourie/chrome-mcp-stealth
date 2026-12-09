@@ -22,6 +22,7 @@ import { createServer } from "node:http";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { BROWSER, startBrowser, waitFor, removeQuietly } from "./fixtures/browser.js";
@@ -39,6 +40,53 @@ function pngSize(base64) {
 function near(actual, expected, tolerance, what) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: got ${actual}, expected ${expected} (within ${tolerance})`);
 }
+
+// The colour [r, g, b] of one pixel of an 8-bit RGB or RGBA PNG, so a test can
+// see what a shot shows and not only how big it is.
+function pixelAt(base64, x, y) {
+  const png = Buffer.from(base64, "base64");
+  const width = png.readUInt32BE(16);
+  assert.equal(png[24], 8, "8 bits per channel");
+  assert.equal(png[28], 0, "not interlaced");
+  const channels = { 2: 3, 6: 4 }[png[25]];
+  assert.ok(channels, `colour type ${png[25]} is RGB or RGBA`);
+  const parts = [];
+  for (let at = 8; at < png.length;) {
+    const length = png.readUInt32BE(at);
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") parts.push(png.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(parts));
+  const stride = width * channels;
+  let previous = Buffer.alloc(stride);
+  for (let row = 0; row <= y; row++) {
+    const start = row * (stride + 1);
+    const filter = raw[start];
+    const line = Buffer.from(raw.subarray(start + 1, start + 1 + stride));
+    for (let i = 0; i < stride; i++) {
+      const left = i >= channels ? line[i - channels] : 0;
+      const up = previous[i];
+      const upLeft = i >= channels ? previous[i - channels] : 0;
+      let add = 0;
+      if (filter === 1) add = left;
+      else if (filter === 2) add = up;
+      else if (filter === 3) add = (left + up) >> 1;
+      else if (filter === 4) {
+        const p = left + up - upLeft;
+        const [pl, pu, pul] = [Math.abs(p - left), Math.abs(p - up), Math.abs(p - upLeft)];
+        add = pl <= pu && pl <= pul ? left : pu <= pul ? up : upLeft;
+      }
+      line[i] = (line[i] + add) & 255;
+    }
+    previous = line;
+  }
+  return [previous[x * channels], previous[x * channels + 1], previous[x * channels + 2]];
+}
+
+function colourNear(actual, expected, what) {
+  assert.ok(actual.every((channel, i) => Math.abs(channel - expected[i]) <= 12), `${what}: got rgb(${actual}), expected about rgb(${expected})`);
+}
+const RED = [204, 51, 51], GREEN = [51, 204, 51], BLUE = [51, 51, 204], YELLOW = [204, 204, 51], BOX = [51, 102, 153];
 
 // The pages. /fixed fits the window and never scrolls. /tall?h=N scrolls and is
 // N CSS pixels high. /bands is 2400 high in four colour bands of 600.
@@ -225,19 +273,34 @@ describe("chrome_screenshot size at page ratio 2", { skip: SKIP, timeout: 240000
     assert.ok(Buffer.from(data, "base64").subarray(0, 8).equals(PNG_SIGNATURE));
   }));
 
-  // Not a numbered criterion: the clip is built by this server now, so a wrong
-  // scroll offset or zoom would show here.
+  // Not numbered criteria: the clip is built by this server now, so a wrong
+  // scroll offset, zoom or missing part of a tall page would show in what the
+  // image holds, and not in its size.
   test("a scrolled page's shot shows the scrolled area, not the top", () => rig.withSession(async (s) => {
     await s.navigate("/bands");
     const top = await s.shot();
+    colourNear(pixelAt(top.data, 10, 10), RED, "the top of the page, before the scroll");
     await s.session.page.evaluate(() => window.scrollTo(0, 600));
     const scrolled = await s.shot();
     assert.deepEqual([scrolled.width, scrolled.height], [top.width, top.height]);
-    assert.notEqual(scrolled.data, top.data, "the image changed with the scroll position");
+    colourNear(pixelAt(scrolled.data, 10, 10), GREEN, "the top of the shot after scrolling 600");
+    colourNear(pixelAt(scrolled.data, 10, scrolled.height - 10), GREEN, "the bottom of the shot after scrolling 600");
   }));
 
+  for (const detail of [undefined, "high"]) {
+    test(`a full-page shot holds the whole page, all four bands (${detail ? `detail ${detail}` : "default"})`, () => rig.withSession(async (s) => {
+      await s.navigate("/bands");
+      const shot = await s.shot(detail ? { fullPage: true, detail } : { fullPage: true });
+      const at = (cssY) => pixelAt(shot.data, 10, Math.round(cssY / 2400 * shot.height));
+      colourNear(at(300), RED, "first band");
+      colourNear(at(900), GREEN, "second band");
+      colourNear(at(1500), BLUE, "third band");
+      colourNear(at(2100), YELLOW, "last band, below the window");
+    }));
+  }
+
   test("a pinch-zoomed page still gives innerWidth by innerHeight, and twice that with detail high", () => rig.withSession(async (s) => {
-    await s.navigate("/fixed");
+    await s.navigate("/fixed"); // a 400x300 blue box in the top-left corner of the page
     const page = await s.pageNumbers();
     const cdp = await s.session.page.context().newCDPSession(s.session.page);
     try {
@@ -245,6 +308,8 @@ describe("chrome_screenshot size at page ratio 2", { skip: SKIP, timeout: 240000
       const normal = await s.shot();
       near(normal.width, page.innerWidth, 1, "default width");
       near(normal.height, page.innerHeight, 1, "default height");
+      // Zoomed in twice, the window shows only the box: the whole image is blue.
+      colourNear(pixelAt(normal.data, normal.width - 10, normal.height - 10), BOX, "the far corner of the zoomed shot");
       const high = await s.shot({ detail: "high" });
       near(high.width, 2 * page.innerWidth, 2, "high width");
       near(high.height, 2 * page.innerHeight, 2, "high height");
