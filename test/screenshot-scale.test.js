@@ -86,15 +86,17 @@ function pixelAt(base64, x, y) {
 function colourNear(actual, expected, what) {
   assert.ok(actual.every((channel, i) => Math.abs(channel - expected[i]) <= 12), `${what}: got rgb(${actual}), expected about rgb(${expected})`);
 }
-const RED = [204, 51, 51], GREEN = [51, 204, 51], BLUE = [51, 51, 204], YELLOW = [204, 204, 51], BOX = [51, 102, 153];
+const RED = [204, 51, 51], GREEN = [51, 204, 51], BLUE = [51, 51, 204], YELLOW = [204, 204, 51], BOX = [51, 102, 153], ORANGE = [204, 102, 51];
 
 // What a hostile page does to its own scripts (finding on #1381): it redefines
 // what they read. The server must not take the clip from any of it. "size" says
-// a ratio of 0.5 and a window of 1000x700 where the browser has 2 and 800x600
-// (mild on purpose: the unfixed code then makes a small wrong image, not a huge
-// capture request). "fonts" says the fonts never finish loading.
+// a ratio of 0.5 and a window of 1000x1000 where the browser has 2 and about
+// 800x600 (mild on purpose: the unfixed code then makes a wrong image, not a
+// huge capture request). The window is taller than the 800 px tall page, so the
+// unfixed code also thinks the page fits and leaves out captureBeyondViewport.
+// "fonts" says the fonts never finish loading.
 const LIES = {
-  size: `lie(window, "devicePixelRatio", 0.5); lie(window, "innerWidth", 1000); lie(window, "innerHeight", 700);`,
+  size: `lie(window, "devicePixelRatio", 0.5); lie(window, "innerWidth", 1000); lie(window, "innerHeight", 1000);`,
   fonts: `lie(document, "fonts", { ready: new Promise(() => {}) });`,
 };
 
@@ -119,7 +121,7 @@ function startPages() {
         return res.end(`<!doctype html><html style="${scrolls ? "" : "overflow:hidden"}"><title>liar</title><body style="margin:0">
           <script>const lie = (target, name, value) => Object.defineProperty(target, name, { get: () => value, configurable: true });
           ${LIES[url.searchParams.get("lie")]}</script>
-          <div style="height:${scrolls ? height : 300}px;background:#369"></div></body></html>`);
+          <div style="height:${scrolls ? height : 300}px;background:${scrolls ? "linear-gradient(#369,#c63)" : "#369"}"></div></body></html>`);
       }
       default:
         return res.end(`<!doctype html><title>tall-${height}</title><body style="margin:0">
@@ -339,11 +341,12 @@ describe("chrome_screenshot size at page ratio 2", { skip: SKIP, timeout: 240000
 });
 
 // A page that redefines what its own scripts read (finding on #1381). It has its
-// own browser, so a hang or slow capture in the other tests' browser cannot
-// reach it, and its tall page is smaller (CI's Chrome stalled on repeated large
-// full-page captures, see tracking/issue-1381/artifacts/fix-round-1.txt).
+// own browser, so its shots do not add to the other tests' browser. CI's Chrome
+// (158) stalls now and then on full-page captures, one after another on a page,
+// even through Playwright's own page.screenshot, so these tests take few of them
+// and a small page (tracking/issue-1381/artifacts/fix-round-1.txt).
 describe("chrome_screenshot with a page that lies about itself", { skip: SKIP, timeout: 240000 }, () => {
-  const TALL = 1200;
+  const TALL = 800; // taller than the window, shorter than the "size" lie's 1000
   let rig;
   before(async () => { hush(); rig = await startRig("liar", { deviceScaleFactor: 2, windowSize: [800, 600] }); }, { timeout: 90000 });
   after(async () => { try { await rig?.stop(); } finally { unhush(); } });
@@ -357,7 +360,7 @@ describe("chrome_screenshot with a page that lies about itself", { skip: SKIP, t
     const checkTheLie = async (s) => {
       if (lie === "size") {
         const seen = await s.pageNumbers();
-        assert.deepEqual([seen.ratio, seen.innerWidth, seen.innerHeight], [0.5, 1000, 700], "the page lies to its own scripts");
+        assert.deepEqual([seen.ratio, seen.innerWidth, seen.innerHeight], [0.5, 1000, 1000], "the page lies to its own scripts");
       } else {
         const state = await s.session.page.evaluate(() => new Promise((resolve) => {
           let value = "pending";
@@ -375,7 +378,7 @@ describe("chrome_screenshot with a page that lies about itself", { skip: SKIP, t
       // The window is not always 800x600 inside (CI's Chrome leaves room for its own bars). Whatever it is, it must
       // not be what the "size" lie says, or the test could not tell the two apart.
       assert.notEqual(real.innerWidth, 1000);
-      assert.notEqual(real.innerHeight, 700);
+      assert.notEqual(real.innerHeight, 1000);
       await s.navigate(liar());
       await checkTheLie(s);
       const normal = await s.shot();
@@ -386,56 +389,25 @@ describe("chrome_screenshot with a page that lies about itself", { skip: SKIP, t
       near(high.height, 2 * real.innerHeight, 2, "high height");
     }));
 
-    test(`a page that lies about its ${lie} still gets a full-page shot of the whole page, at both sizes`, () => rig.withSession(async (s) => {
-      await s.navigate(liar("&h=1200"));
-      await checkTheLie(s);
-      const before = await s.pageNumbers(); // scroll size is not one of the lies
-      assert.equal(before.scrollHeight, TALL);
-      const normal = await s.shot({ fullPage: true });
-      near(normal.width, before.scrollWidth, 2, "default width");
-      near(normal.height, TALL, 2, "default height");
-      const after = await s.pageNumbers(); // the first full-page shot may hide the headless scrollbar
-      const high = await s.shot({ fullPage: true, detail: "high" });
-      near(high.width, 2 * after.scrollWidth, 2, "high width");
-      near(high.height, 2 * TALL, 2, "high height");
-    }));
-  }
-
-  // DIAGNOSTIC, TEMPORARY (to be removed): where does the fonts-lie full-page shot hang in CI?
-  for (const path of ["/liar?lie=fonts&h=1200", "/liar?lie=size&h=1200", "/tall?h=1200"]) {
-    test(`ZZ diagnostic ${path}`, () => rig.withSession(async (s) => {
-      const lines = [];
-      const timed = async (label, promise) => {
-        const t = Date.now();
-        const result = await Promise.race([promise.then((v) => ({ v }), (e) => ({ e })), new Promise((r) => setTimeout(() => r({ timeout: true }), 20000))]);
-        lines.push(`${label}: ${result.timeout ? "TIMEOUT 20 s" : result.e ? "ERROR " + String(result.e.message).split("\n")[0] : "ok"} ${Date.now() - t} ms`);
-        return result.v;
-      };
-      lines.push("browser: " + JSON.stringify(await (await fetch(`${rig.browser.endpoint}/json/version`)).json().then((j) => j.Browser)));
-      await s.navigate(path);
-      lines.push("main world: " + JSON.stringify(await s.session.page.evaluate(() => ({ vis: document.visibilityState, focus: document.hasFocus(), ready: document.readyState }))));
-      const cdp = await s.session.page.context().newCDPSession(s.session.page);
-      try {
-        for (const round of [1, 2]) {
-          const tree = await timed(`r${round} getFrameTree`, cdp.send("Page.getFrameTree"));
-          const world = await timed(`r${round} createIsolatedWorld`, cdp.send("Page.createIsolatedWorld", { frameId: tree.frameTree.frame.id, worldName: "chrome-mcp-screenshot" }));
-          lines.push(`r${round} context id ${world?.executionContextId}`);
-          const read = await timed(`r${round} fonts.ready + sizes in isolated world`, cdp.send("Runtime.evaluate", { contextId: world.executionContextId, awaitPromise: true, returnByValue: true, expression: "(async () => { await document.fonts.ready; return { ratio: window.devicePixelRatio, width: window.innerWidth, height: window.innerHeight }; })()" }));
-          lines.push(`r${round} read ${JSON.stringify(read?.result?.value)}`);
-          const metrics = await timed(`r${round} getLayoutMetrics`, cdp.send("Page.getLayoutMetrics"));
-          const size = metrics?.cssContentSize;
-          for (const scale of [0.5, 1]) {
-            const shot = await timed(`r${round} captureScreenshot full page scale ${scale}`, cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height: size.height, scale } }));
-            lines.push(`r${round} scale ${scale} -> ${shot?.data ? Buffer.from(shot.data, "base64").readUInt32BE(16) + "x" + Buffer.from(shot.data, "base64").readUInt32BE(20) : "no data"}`);
-          }
-        }
-        for (const n of [1, 2]) {
-          const buf = await timed(`playwright page.screenshot fullPage #${n}`, s.session.page.screenshot({ fullPage: true, type: "png", timeout: 20000 }));
-          lines.push(`playwright #${n} -> ${buf ? buf.readUInt32BE(16) + "x" + buf.readUInt32BE(20) : "no data"}`);
-        }
-      } finally { await cdp.detach().catch(() => {}); }
-      assert.fail("\n" + lines.join("\n"));
-    }));
+    // Full-page shots: one per page and per test, and only for the "size" lie, which sets the clip. CI's Chrome stalls
+    // on repeated full-page captures of one page, through Playwright's own route too (see the note above).
+    if (lie === "size") {
+      for (const detail of [undefined, "high"]) {
+        test(`a page that lies about its size still gets a full-page shot of the whole page (${detail ? `detail ${detail}` : "default"})`, () => rig.withSession(async (s) => {
+          await s.navigate(liar(`&h=${TALL}`));
+          await checkTheLie(s);
+          const page = await s.pageNumbers(); // scroll size is not one of the lies
+          assert.equal(page.scrollHeight, TALL);
+          const scale = detail ? 2 : 1;
+          const shot = await s.shot(detail ? { fullPage: true, detail } : { fullPage: true });
+          near(shot.width, scale * page.scrollWidth, 2, "image width");
+          near(shot.height, scale * TALL, 2, "image height");
+          // The page's gradient runs from blue at the top to orange at the bottom. A page that says its window is
+          // taller than it is must not make the capture stop at the window: the bottom is still the page's orange.
+          colourNear(pixelAt(shot.data, 10, shot.height - 3), ORANGE, "the bottom of the page");
+        }));
+      }
+    }
   }
 });
 
